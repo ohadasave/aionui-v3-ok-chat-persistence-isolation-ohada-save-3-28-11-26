@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import rehypeRaw from 'rehype-raw';
 import * as XLSX from 'xlsx-republish';
-import { Pencil, Check, Copy, Download, FileSpreadsheet, Plus, Trash2, Table2 } from 'lucide-react';
+import { Pencil, Copy, Download, FileSpreadsheet, Plus, Trash2 } from 'lucide-react';
 import CiaAccordionRenderer, { type CiaSection } from './CiaAccordionRenderer';
 import CiaMethodoAccordionRenderer from './CiaMethodoAccordionRenderer';
 import CiaQcmAccordionRenderer from './CiaQcmAccordionRenderer';
@@ -96,8 +96,6 @@ const InteractiveTableWrapper: React.FC<{
 }> = ({ children, messageId, tableIndex, fullMarkdown, onUpdateMessageContent }) => {
   const tableRef = useRef<HTMLTableElement | null>(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   useEffect(() => {
@@ -116,12 +114,7 @@ const InteractiveTableWrapper: React.FC<{
     const newTableMd = matrixToMarkdown(headers, rows);
     const nextMarkdown = replaceNthMarkdownTable(fullMarkdown, tableIndex, newTableMd);
     if (nextMarkdown !== fullMarkdown) {
-      setSaving(true);
-      try {
-        await onUpdateMessageContent(messageId, nextMarkdown);
-      } finally {
-        setSaving(false);
-      }
+      await onUpdateMessageContent(messageId, nextMarkdown);
     }
   }, [fullMarkdown, messageId, onUpdateMessageContent, tableIndex]);
 
@@ -196,8 +189,6 @@ const InteractiveTableWrapper: React.FC<{
     const tsv = [headers.join('\t'), ...rows.map((r) => r.join('\t'))].join('\n');
     try {
       await navigator.clipboard.writeText(tsv);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
     } catch {
       // Fallback ignored
     }
@@ -249,46 +240,6 @@ const InteractiveTableWrapper: React.FC<{
 
   return (
     <div className='my-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-sm overflow-hidden' data-eaudit-table-card='true'>
-      <div className='flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-800/80 border-b border-gray-200 dark:border-gray-700 text-xs'>
-        <div className='flex items-center gap-1.5 text-gray-600 dark:text-gray-300'>
-          <Table2 className='w-3.5 h-3.5 text-[#6b1102] dark:text-[#ff6b5b]' />
-          <span className='font-medium'>Tableau E-audit</span>
-          <span className='hidden sm:inline text-gray-400 dark:text-gray-500'>· Clic droit pour le Menu Table</span>
-        </div>
-
-        <div className='flex flex-wrap items-center gap-1'>
-          <button type='button' onClick={() => void toggleEditMode()} disabled={saving} className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium transition-colors cursor-pointer ${isEditing ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-gray-700'}`}>
-            {isEditing ? <Check className='w-3 h-3' /> : <Pencil className='w-3 h-3' />}
-            <span>{saving ? 'Enregistrement...' : isEditing ? 'Valider' : 'Éditer'}</span>
-          </button>
-
-          <button type='button' onClick={() => void handleAddRow()} title='Ajouter une ligne' className='inline-flex items-center gap-1 px-2 py-1 rounded-md text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-gray-700 transition-colors cursor-pointer'>
-            <Plus className='w-3 h-3' />
-            <span>Ligne</span>
-          </button>
-
-          <button type='button' onClick={() => void handleAddColumn()} title='Ajouter une colonne' className='inline-flex items-center gap-1 px-2 py-1 rounded-md text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-gray-700 transition-colors cursor-pointer'>
-            <Plus className='w-3 h-3' />
-            <span>Col</span>
-          </button>
-
-          <button type='button' onClick={() => void handleCopyTable()} className='inline-flex items-center gap-1 px-2 py-1 rounded-md text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-gray-700 transition-colors cursor-pointer'>
-            <Copy className='w-3 h-3' />
-            <span>{copied ? 'Copié' : 'Copier'}</span>
-          </button>
-
-          <button type='button' onClick={handleExportCsv} className='inline-flex items-center gap-1 px-2 py-1 rounded-md text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-gray-700 transition-colors cursor-pointer'>
-            <Download className='w-3 h-3' />
-            <span>CSV</span>
-          </button>
-
-          <button type='button' onClick={handleExportExcel} className='inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#6b1102]/10 text-[#6b1102] dark:bg-[#6b1102]/30 dark:text-[#ff8a7a] hover:bg-[#6b1102]/20 font-medium transition-colors cursor-pointer'>
-            <FileSpreadsheet className='w-3 h-3' />
-            <span>Excel</span>
-          </button>
-        </div>
-      </div>
-
       <div className='w-full overflow-x-auto p-2 eaudit-scroll'>
         <table
           ref={tableRef}
@@ -384,6 +335,28 @@ const InteractiveTableWrapper: React.FC<{
               <span>Supprimer cette colonne</span>
             </button>
             <div className='my-1 border-t border-gray-100 dark:border-gray-700' />
+            <button
+              type='button'
+              onClick={() => {
+                setContextMenu(null);
+                void handleCopyTable();
+              }}
+              className='w-full text-left px-3 py-2 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2 cursor-pointer'
+            >
+              <Copy className='w-3.5 h-3.5' />
+              <span>Copier le tableau</span>
+            </button>
+            <button
+              type='button'
+              onClick={() => {
+                setContextMenu(null);
+                handleExportCsv();
+              }}
+              className='w-full text-left px-3 py-2 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2 cursor-pointer'
+            >
+              <Download className='w-3.5 h-3.5' />
+              <span>Exporter en CSV (.csv)</span>
+            </button>
             <button
               type='button'
               onClick={() => {

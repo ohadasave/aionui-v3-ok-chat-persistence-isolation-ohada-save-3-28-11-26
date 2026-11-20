@@ -7,7 +7,8 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import ReactDOM from 'react-dom';
-import { Play, ChevronRight, FileText, Shield, ClipboardList, FileCheck, AlertTriangle, Map, BarChart3, Calculator, Briefcase, X, Zap, TrendingUp, User, Package, Building, Users, Truck, UserCheck, PiggyBank, Receipt, Target, FileSearch, CheckSquare, BookOpen, HelpCircle, Settings, GraduationCap, Cog } from 'lucide-react';
+import { Play, ChevronRight, FileText, Shield, ClipboardList, FileCheck, AlertTriangle, Map, BarChart3, Calculator, Briefcase, X, Zap, TrendingUp, User, Package, Building, Users, Truck, UserCheck, PiggyBank, Receipt, Target, FileSearch, CheckSquare, BookOpen, HelpCircle, Settings, GraduationCap, Cog, Lock } from 'lucide-react';
+import type { EvaluatedSoftwareSecurity } from '../types';
 
 // ============================================================
 // TYPES
@@ -60,8 +61,10 @@ interface LogicielItem {
 }
 
 interface DemarrerMenuProps {
-  onInsertCommand: (command: string) => void;
+  onInsertCommand: (command: string, softwareId?: string) => void;
   disabled?: boolean;
+  softwareAccess?: Record<string, EvaluatedSoftwareSecurity>;
+  userRole?: 'admin' | 'user';
 }
 
 // ============================================================
@@ -11137,7 +11140,7 @@ const SubMenuPortal: React.FC<SubMenuPortalProps> = ({ etape, anchorRect, onMode
 // COMPOSANT PRINCIPAL
 // ============================================================
 
-const DemarrerMenu: React.FC<DemarrerMenuProps> = ({ onInsertCommand, disabled = false }) => {
+const DemarrerMenu: React.FC<DemarrerMenuProps> = ({ onInsertCommand, disabled = false, softwareAccess, userRole = 'user' }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [activeLogiciel, setActiveLogiciel] = useState<string | null>(null);
   const [activeEtape, setActiveEtape] = useState<EtapeItem | null>(null);
@@ -11191,12 +11194,13 @@ const DemarrerMenu: React.FC<DemarrerMenuProps> = ({ onInsertCommand, disabled =
   };
 
   const toggleMenu = useCallback(() => {
+    if (disabled) return;
     if (isOpen) {
       closeMenu();
     } else {
       setIsOpen(true);
     }
-  }, [isOpen]);
+  }, [disabled, isOpen]);
 
   const handleEtapeClick = (etape: EtapeItem, event: React.MouseEvent<HTMLButtonElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -11247,7 +11251,7 @@ const DemarrerMenu: React.FC<DemarrerMenuProps> = ({ onInsertCommand, disabled =
       const finalCommand = formatCommandWithBullets(finalRawCommand);
 
       try {
-        onInsertCommand(finalCommand);
+        onInsertCommand(finalCommand, activeLogiciel || undefined);
       } catch (error) {
         console.error('[DemarrerMenu] Error calling onInsertCommand:', error);
       }
@@ -11314,80 +11318,97 @@ const DemarrerMenu: React.FC<DemarrerMenuProps> = ({ onInsertCommand, disabled =
             </button>
           </div>
           <div className='py-1 max-h-[60vh] overflow-y-auto'>
-            {MENU_DATA.map((logiciel) => (
-              <div key={logiciel.id}>
-                <button
-                  className={`w-full flex items-center gap-3 px-4 py-3 text-left text-sm font-medium transition-colors border-b border-gray-100 dark:border-gray-700/50
-                    ${activeLogiciel === logiciel.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
-                  onClick={() => {
-                    setActiveLogiciel(activeLogiciel === logiciel.id ? null : logiciel.id);
-                    setActiveEtape(null);
-                    setActiveCycle(null);
-                    setActiveTest(null);
-                    setEtapeAnchorRect(null);
-                  }}
-                >
-                  <span className={`flex-shrink-0 ${activeLogiciel === logiciel.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-500 dark:text-gray-400'}`}>{logiciel.icon}</span>
-                  <span className='flex-1'>{logiciel.label}</span>
-                  <ChevronRight className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${activeLogiciel === logiciel.id ? 'rotate-90 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400'}`} />
-                </button>
+            {MENU_DATA.map((logiciel) => {
+              const accessInfo = softwareAccess?.[logiciel.id];
+              const isLocked = userRole !== 'admin' && Boolean(softwareAccess) && !accessInfo?.nodeUnlocked;
+              const lockReason = !accessInfo?.hasSubscription ? 'Aucun abonnement' : !accessInfo?.periodValid ? 'Expiré' : !accessInfo?.apiKeyConform ? 'Clé API requise' : 'Verrouillé';
 
-                {activeLogiciel === logiciel.id && (
-                  <div className='bg-gray-50 dark:bg-gray-900/50'>
-                    {logiciel.phases.map((phase) => (
-                      <div key={phase.id}>
-                        <div className='px-4 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-100 dark:bg-gray-800/50'>{phase.label}</div>
+              return (
+                <div key={logiciel.id}>
+                  <button
+                    type='button'
+                    disabled={isLocked}
+                    title={isLocked ? `${logiciel.label} verrouillé (${lockReason})` : logiciel.label}
+                    className={`w-full flex items-center gap-3 px-4 py-3 text-left text-sm font-medium transition-colors border-b border-gray-100 dark:border-gray-700/50
+                      ${isLocked ? 'bg-gray-100/80 dark:bg-gray-800/40 text-gray-400 dark:text-gray-500 cursor-not-allowed opacity-65' : activeLogiciel === logiciel.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
+                    onClick={() => {
+                      if (isLocked) return;
+                      setActiveLogiciel(activeLogiciel === logiciel.id ? null : logiciel.id);
+                      setActiveEtape(null);
+                      setActiveCycle(null);
+                      setActiveTest(null);
+                      setEtapeAnchorRect(null);
+                    }}
+                  >
+                    <span className={`flex-shrink-0 ${isLocked ? 'text-gray-400 dark:text-gray-600' : activeLogiciel === logiciel.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-500 dark:text-gray-400'}`}>{logiciel.icon}</span>
+                    <span className='flex-1 truncate'>{logiciel.label}</span>
+                    {isLocked ? (
+                      <span className='inline-flex items-center gap-1 text-[11px] font-normal text-gray-400 dark:text-gray-500 shrink-0'>
+                        <Lock className='w-3.5 h-3.5' />
+                        <span>{lockReason}</span>
+                      </span>
+                    ) : (
+                      <ChevronRight className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${activeLogiciel === logiciel.id ? 'rotate-90 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400'}`} />
+                    )}
+                  </button>
 
-                        {phase.etapes &&
-                          phase.etapes.map((etape) => (
-                            <button
-                              key={etape.id}
-                              className={`w-full flex items-center gap-3 px-4 py-2.5 pl-6 text-left text-sm transition-colors
-                              ${activeEtape?.id === etape.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
-                              onClick={(e) => handleEtapeClick(etape, e)}
-                            >
-                              <span className={`flex-shrink-0 ${activeEtape?.id === etape.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400 dark:text-gray-500'}`}>{etape.icon}</span>
-                              <span className='flex-1'>{etape.label}</span>
-                              <ChevronRight className={`w-4 h-4 flex-shrink-0 text-gray-400 ${activeEtape?.id === etape.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : ''}`} />
-                            </button>
-                          ))}
-                        {phase.cycles &&
-                          phase.cycles.map((cycle) => (
-                            <div key={cycle.id}>
+                  {!isLocked && activeLogiciel === logiciel.id && (
+                    <div className='bg-gray-50 dark:bg-gray-900/50'>
+                      {logiciel.phases.map((phase) => (
+                        <div key={phase.id}>
+                          <div className='px-4 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-100 dark:bg-gray-800/50'>{phase.label}</div>
+
+                          {phase.etapes &&
+                            phase.etapes.map((etape) => (
                               <button
+                                key={etape.id}
                                 className={`w-full flex items-center gap-3 px-4 py-2.5 pl-6 text-left text-sm transition-colors
-                                ${activeCycle?.id === cycle.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
-                                onClick={() => handleCycleClick(cycle)}
+                                ${activeEtape?.id === etape.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                                onClick={(e) => handleEtapeClick(etape, e)}
                               >
-                                <span className={`flex-shrink-0 ${activeCycle?.id === cycle.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400 dark:text-gray-500'}`}>{cycle.icon}</span>
-                                <span className='flex-1'>{cycle.label}</span>
-                                <ChevronRight className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${activeCycle?.id === cycle.id ? 'rotate-90 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400'}`} />
+                                <span className={`flex-shrink-0 ${activeEtape?.id === etape.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400 dark:text-gray-500'}`}>{etape.icon}</span>
+                                <span className='flex-1'>{etape.label}</span>
+                                <ChevronRight className={`w-4 h-4 flex-shrink-0 text-gray-400 ${activeEtape?.id === etape.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : ''}`} />
                               </button>
+                            ))}
+                          {phase.cycles &&
+                            phase.cycles.map((cycle) => (
+                              <div key={cycle.id}>
+                                <button
+                                  className={`w-full flex items-center gap-3 px-4 py-2.5 pl-6 text-left text-sm transition-colors
+                                  ${activeCycle?.id === cycle.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                                  onClick={() => handleCycleClick(cycle)}
+                                >
+                                  <span className={`flex-shrink-0 ${activeCycle?.id === cycle.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400 dark:text-gray-500'}`}>{cycle.icon}</span>
+                                  <span className='flex-1'>{cycle.label}</span>
+                                  <ChevronRight className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${activeCycle?.id === cycle.id ? 'rotate-90 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400'}`} />
+                                </button>
 
-                              {activeCycle?.id === cycle.id && (
-                                <div className='bg-gray-100 dark:bg-gray-800/30'>
-                                  {cycle.tests.map((test) => (
-                                    <button
-                                      key={test.id}
-                                      className={`w-full flex items-center gap-3 px-4 py-2 pl-12 text-left text-sm transition-colors
-                                      ${activeTest?.id === test.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}
-                                      onClick={(e) => handleTestClick(test, e)}
-                                    >
-                                      <span className='text-xs font-mono text-gray-500 dark:text-gray-400 min-w-[3rem]'>{test.reference}</span>
-                                      <span className='flex-1'>{test.label}</span>
-                                      <ChevronRight className={`w-4 h-4 flex-shrink-0 text-gray-400 ${activeTest?.id === test.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : ''}`} />
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
+                                {activeCycle?.id === cycle.id && (
+                                  <div className='bg-gray-100 dark:bg-gray-800/30'>
+                                    {cycle.tests.map((test) => (
+                                      <button
+                                        key={test.id}
+                                        className={`w-full flex items-center gap-3 px-4 py-2 pl-12 text-left text-sm transition-colors
+                                        ${activeTest?.id === test.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}
+                                        onClick={(e) => handleTestClick(test, e)}
+                                      >
+                                        <span className='text-xs font-mono text-gray-500 dark:text-gray-400 min-w-[3rem]'>{test.reference}</span>
+                                        <span className='flex-1'>{test.label}</span>
+                                        <ChevronRight className={`w-4 h-4 flex-shrink-0 text-gray-400 ${activeTest?.id === test.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : ''}`} />
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

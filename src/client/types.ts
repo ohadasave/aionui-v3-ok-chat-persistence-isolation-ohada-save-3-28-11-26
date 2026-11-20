@@ -1,9 +1,70 @@
 export type WorkflowType = 'n8n' | 'n8n-multi-workflow';
 
+export type ClientStatus = 'autorise' | 'bloque' | 'suspendu' | 'en_attente';
+export type RegistrationMode = 'cas1' | 'cas2';
+
+export interface SaasSoftwareInfo {
+  id: string;
+  name: string;
+}
+
+export interface EvaluatedSoftwareSecurity {
+  softwareId: string;
+  softwareName: string;
+  hasSubscription: boolean;
+  debutAbonnement: string;
+  finAbonnement: string;
+  clientApiKey: string;
+  apiKeyFormatValid: boolean;
+  apiKeyConform: boolean;
+  periodValid: boolean;
+  daysRemaining: number;
+  nodeUnlocked: boolean;
+  isActive: boolean;
+}
+
+export interface ClientSubscriptionRow {
+  no: number;
+  id: string;
+  softwareId: string;
+  softwareName: string;
+  debutAbonnement: string;
+  finAbonnement: string;
+  clientApiKey: string;
+  apiKeyConform: boolean;
+  periodValid: boolean;
+  daysRemaining: number;
+  isActive: boolean;
+}
+
+export interface AdminClientSubscriptionRow extends ClientSubscriptionRow {
+  apiKey: string;
+}
+
+export interface AdminClientRecord {
+  no: number;
+  id: string;
+  username: string;
+  nom: string;
+  prenom: string;
+  email: string;
+  status: ClientStatus;
+  createdAt: number;
+  subscriptions: AdminClientSubscriptionRow[];
+}
+
 export interface User {
   id: string;
   username: string;
+  nom?: string;
+  prenom?: string;
+  email?: string;
   role: 'admin' | 'user';
+  status?: ClientStatus;
+  clientApiKeys?: Record<string, string>;
+  subscriptionsView?: ClientSubscriptionRow[];
+  softwareAccess?: Record<string, EvaluatedSoftwareSecurity>;
+  registrationMode?: RegistrationMode;
 }
 
 export interface Conversation {

@@ -26,6 +26,7 @@ const JWT_SECRET = (runtimeEnv['JWT_SECRET'] || '').trim() || 'e-audit-secret-pr
 const N8N_BASE_URL = normalizeN8nBaseUrl(runtimeEnv['N8N_BASE_URL'] || 'https://2dl3ntnj.rpcld.co/webhook');
 const N8N_MULTI_ENDPOINT = (runtimeEnv['N8N_MULTI_WORKFLOW_ENDPOINT'] || '').trim() || 'https://providerbridge.netlify.app/api/providers/n8n/processor';
 const N8N_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes (300 000 ms)
+const ADMIN_PORTAL_PASSCODE = (runtimeEnv['ADMIN_PORTAL_PASSCODE'] || '1234').trim();
 const IS_SERVERLESS_RUNTIME = Boolean(runtimeEnv.AWS_LAMBDA_FUNCTION_NAME || (globalThis as Record<string, unknown>).__EAUDIT_SERVERLESS__);
 const DATA_FILE = IS_SERVERLESS_RUNTIME ? '/tmp/.eaudit-store.json' : path.join(CURRENT_DIRNAME, '.eaudit-store.json');
 
@@ -33,11 +34,50 @@ const DATA_FILE = IS_SERVERLESS_RUNTIME ? '/tmp/.eaudit-store.json' : path.join(
 // Types & Persistent Store (Local JSON / Netlify Blobs in serverless)
 // ---------------------------------------------------------------------------
 
+export type ClientStatus = 'autorise' | 'bloque' | 'suspendu' | 'en_attente';
+export type RegistrationMode = 'cas1' | 'cas2';
+
+export interface SaasSoftwareInfo {
+  id: string;
+  name: string;
+}
+
+export const SAAS_SOFTWARES: SaasSoftwareInfo[] = [
+  { id: 'e-audit-pro', name: 'E-audit pro' },
+  { id: 'e-revision', name: 'E-revision' },
+  { id: 'e-audit-plan', name: 'E-audit plan' },
+  { id: 'e-cartographie', name: 'E-cartographie' },
+  { id: 'e-controle', name: 'E-contrôle' },
+  { id: 'e-data-analyst', name: 'E-Data analyst' },
+  { id: 'e-cia-exam-part1', name: 'E-CIA exam part 1' },
+  { id: 'e-cia-exam-part2', name: 'E-CIA exam part 2' },
+  { id: 'e-cia-exam-part3', name: 'E-CIA exam part 3' },
+  { id: 'e-syscohada-revise', name: 'E-Syscohada révisé' },
+  { id: 'bibliotheque', name: 'Bibliothèque' },
+];
+
+export const API_KEY_REGEX = /^[A-Z]{4}-\d{4}$/;
+
+export interface SoftwareSubscription {
+  id: string;
+  softwareId: string;
+  softwareName: string;
+  debutAbonnement: string;
+  finAbonnement: string;
+  apiKey: string;
+}
+
 export interface StoredUser {
   id: string;
   username: string;
+  nom?: string;
+  prenom?: string;
+  email?: string;
   passwordHash: string;
   role: 'admin' | 'user';
+  status?: ClientStatus;
+  subscriptions?: SoftwareSubscription[];
+  clientApiKeys?: Record<string, string>;
   createdAt: number;
 }
 
@@ -66,6 +106,9 @@ interface StoreData {
   users: StoredUser[];
   conversations: StoredConversation[];
   messages: StoredMessage[];
+  settings?: {
+    registrationMode: RegistrationMode;
+  };
 }
 
 interface AuthRequest extends Request {
@@ -80,24 +123,187 @@ const store: StoreData = {
   users: [],
   conversations: [],
   messages: [],
+  settings: {
+    registrationMode: 'cas1',
+  },
 };
 
 let storeLoadedOnce = false;
 
+function getRegistrationMode(): RegistrationMode {
+  return store.settings?.registrationMode === 'cas2' ? 'cas2' : 'cas1';
+}
+
+function getUserStatus(user: StoredUser): ClientStatus {
+  if (user.role === 'admin') return 'autorise';
+  if (user.status === 'bloque' || user.status === 'suspendu' || user.status === 'en_attente' || user.status === 'autorise') {
+    return user.status;
+  }
+  return 'autorise';
+}
+
+function normalizeApiKey(raw?: string): string {
+  return (raw || '').trim().toUpperCase();
+}
+
+function generateApiKey(): string {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let alpha = '';
+  for (let i = 0; i < 4; i++) {
+    alpha += letters[Math.floor(Math.random() * letters.length)];
+  }
+  const num = Math.floor(1000 + Math.random() * 9000);
+  return `${alpha}-${num}`;
+}
+
+function parseDateBoundsMs(dateStr: string, endOfDay: boolean): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return Number.NaN;
+  const iso = `${dateStr}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`;
+  return Date.parse(iso);
+}
+
+interface EvaluatedSoftwareSecurity {
+  softwareId: string;
+  softwareName: string;
+  hasSubscription: boolean;
+  debutAbonnement: string;
+  finAbonnement: string;
+  clientApiKey: string;
+  apiKeyFormatValid: boolean;
+  apiKeyConform: boolean;
+  periodValid: boolean;
+  daysRemaining: number;
+  nodeUnlocked: boolean;
+  isActive: boolean;
+}
+
+function evaluateSoftwareSecurity(user: StoredUser, softwareId: string): EvaluatedSoftwareSecurity {
+  const softwareInfo = SAAS_SOFTWARES.find((s) => s.id === softwareId);
+  const softwareName = softwareInfo?.name || softwareId;
+  const sub = (user.subscriptions || []).find((s) => s.softwareId === softwareId);
+  const clientApiKey = normalizeApiKey(user.clientApiKeys?.[softwareId]);
+  const backendApiKey = normalizeApiKey(sub?.apiKey);
+
+  const apiKeyFormatValid = API_KEY_REGEX.test(clientApiKey);
+  const apiKeyConform = Boolean(sub) && API_KEY_REGEX.test(backendApiKey) && apiKeyFormatValid && clientApiKey === backendApiKey;
+
+  const now = Date.now();
+  const startMs = sub ? parseDateBoundsMs(sub.debutAbonnement, false) : Number.NaN;
+  const endMs = sub ? parseDateBoundsMs(sub.finAbonnement, true) : Number.NaN;
+  const periodPositiveGap = !Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs;
+  const periodValid = Boolean(sub) && periodPositiveGap && now >= startMs && now <= endMs;
+  const daysRemaining = !Number.isNaN(endMs) ? Math.max(0, Math.ceil((endMs - now) / 86_400_000)) : 0;
+
+  const nodeUnlocked = user.role === 'admin' || (Boolean(sub) && apiKeyConform && periodValid);
+  const isActive = user.role === 'admin' || (getUserStatus(user) === 'autorise' && nodeUnlocked);
+
+  return {
+    softwareId,
+    softwareName,
+    hasSubscription: Boolean(sub),
+    debutAbonnement: sub?.debutAbonnement || '',
+    finAbonnement: sub?.finAbonnement || '',
+    clientApiKey,
+    apiKeyFormatValid,
+    apiKeyConform,
+    periodValid,
+    daysRemaining,
+    nodeUnlocked,
+    isActive,
+  };
+}
+
+function buildClientSoftwareAccessMap(user: StoredUser): Record<string, EvaluatedSoftwareSecurity> {
+  const map: Record<string, EvaluatedSoftwareSecurity> = {};
+  for (const sw of SAAS_SOFTWARES) {
+    map[sw.id] = evaluateSoftwareSecurity(user, sw.id);
+  }
+  return map;
+}
+
+function buildClientSubscriptionsView(user: StoredUser) {
+  const subs = user.subscriptions || [];
+  return subs.map((sub, idx) => {
+    const sec = evaluateSoftwareSecurity(user, sub.softwareId);
+    return {
+      no: idx + 1,
+      id: sub.id,
+      softwareId: sub.softwareId,
+      softwareName: sub.softwareName || sec.softwareName,
+      debutAbonnement: sub.debutAbonnement,
+      finAbonnement: sub.finAbonnement,
+      clientApiKey: sec.clientApiKey,
+      apiKeyConform: sec.apiKeyConform,
+      periodValid: sec.periodValid,
+      daysRemaining: sec.daysRemaining,
+      isActive: sec.isActive,
+    };
+  });
+}
+
+function sanitizeClientUser(user: StoredUser) {
+  return {
+    id: user.id,
+    username: user.username,
+    nom: user.nom || '',
+    prenom: user.prenom || '',
+    email: user.email || '',
+    role: user.role,
+    status: getUserStatus(user),
+    clientApiKeys: user.clientApiKeys || {},
+    subscriptionsView: buildClientSubscriptionsView(user),
+    softwareAccess: buildClientSoftwareAccessMap(user),
+    registrationMode: getRegistrationMode(),
+  };
+}
+
 function ensureDefaultAdmin(): boolean {
-  const defaultUsername = 'ohada.save@gmail.com';
-  if (!store.users.some((u) => u.username.toLowerCase() === defaultUsername)) {
-    const hash = bcrypt.hashSync('LEADER00', 10);
+  let changed = false;
+  if (!store.settings) {
+    store.settings = { registrationMode: 'cas1' };
+    changed = true;
+  }
+
+  const ohadaAdmin = store.users.find((u) => u.username.toUpperCase() === 'OHADA');
+  if (!ohadaAdmin) {
     store.users.push({
-      id: 'user_default_admin',
-      username: defaultUsername,
-      passwordHash: hash,
+      id: 'user_admin_ohada',
+      username: 'OHADA',
+      nom: 'ADMIN',
+      prenom: 'OHADA',
+      email: 'ohada.save@gmail.com',
+      passwordHash: bcrypt.hashSync('LEADER00', 10),
       role: 'admin',
+      status: 'autorise',
+      subscriptions: [],
+      clientApiKeys: {},
       createdAt: Date.now(),
     });
-    return true;
+    changed = true;
+  } else if (ohadaAdmin.role !== 'admin' || ohadaAdmin.status !== 'autorise') {
+    ohadaAdmin.role = 'admin';
+    ohadaAdmin.status = 'autorise';
+    changed = true;
   }
-  return false;
+
+  const defaultEmail = 'ohada.save@gmail.com';
+  if (!store.users.some((u) => u.username.toLowerCase() === defaultEmail)) {
+    store.users.push({
+      id: 'user_default_admin',
+      username: defaultEmail,
+      nom: 'ADMIN',
+      prenom: 'E-Audit',
+      email: defaultEmail,
+      passwordHash: bcrypt.hashSync('LEADER00', 10),
+      role: 'admin',
+      status: 'autorise',
+      subscriptions: [],
+      clientApiKeys: {},
+      createdAt: Date.now(),
+    });
+    changed = true;
+  }
+  return changed;
 }
 
 function loadStoreFromFile(): void {
@@ -108,6 +314,9 @@ function loadStoreFromFile(): void {
       if (Array.isArray(parsed.users)) store.users = parsed.users;
       if (Array.isArray(parsed.conversations)) store.conversations = parsed.conversations;
       if (Array.isArray(parsed.messages)) store.messages = parsed.messages;
+      if (parsed.settings && (parsed.settings.registrationMode === 'cas1' || parsed.settings.registrationMode === 'cas2')) {
+        store.settings = { registrationMode: parsed.settings.registrationMode };
+      }
     }
   } catch (err) {
     console.warn('[Store] Failed to load persisted JSON store, starting fresh:', err);
@@ -1225,7 +1434,122 @@ function buildDataAnalystLocalResponse(userMsg: string): { content: string; meta
   };
 }
 
-async function executeWorkflow(userMessage: string, workflowType: WorkflowType, attachments?: unknown[]): Promise<{ content: string; metadata: Record<string, unknown> }> {
+function detectSoftwareFromMessage(userMessage: string, softwareIdHint?: string): string | null {
+  const msg = userMessage;
+
+  if (/template_table_|guide méthodologique|bonnes pratiques|biblioth/i.test(msg)) {
+    return 'bibliotheque';
+  }
+  if (/data\s*analyst/i.test(msg)) {
+    return 'e-data-analyst';
+  }
+  if (/etat\s*fin|liasse\s*syst|liasse\s*association/i.test(msg)) {
+    return 'e-syscohada-revise';
+  }
+  if (/cours\s*cia|question\s*qcm|\bcia\b/i.test(msg)) {
+    if (/partie\s*2|part\s*2/i.test(msg)) return 'e-cia-exam-part2';
+    if (/partie\s*3|part\s*3/i.test(msg)) return 'e-cia-exam-part3';
+    return 'e-cia-exam-part1';
+  }
+  if (/\[logiciel\]\s*[:=]\s*e-audit plan|plan_audit|e-audit plan/i.test(msg)) {
+    return 'e-audit-plan';
+  }
+  if (/programme_controle_comptes|leadsheet|revue analytique|\/feuille couverture|recos revision|recos contrôle interne|rapport de synthèse cac|règles et méthodes comptables|evaluation des risques|methodo revision/i.test(msg)) {
+    return 'e-revision';
+  }
+  if (/heatmap|cartographie/i.test(msg)) {
+    if (softwareIdHint === 'e-audit-pro' || softwareIdHint === 'e-controle' || softwareIdHint === 'e-cartographie') {
+      return softwareIdHint;
+    }
+    if (/\[risques critiques\]/i.test(msg)) return 'e-controle';
+    if (/\[cycle\]\s*=/i.test(msg) && !/\[etape précédente\]/i.test(msg)) return 'e-cartographie';
+    return 'e-audit-pro';
+  }
+
+  if (softwareIdHint && SAAS_SOFTWARES.some((s) => s.id === softwareIdHint)) {
+    return softwareIdHint;
+  }
+
+  if (/programme de travail|\/frap|table_template|table synthese|table rapport|table suivi_recos|methodo audit|collecte documentaire|questionnaire prise de connaissance|référentiel|couverture|etape de mission|command|\//i.test(msg)) {
+    return 'e-audit-pro';
+  }
+
+  return null;
+}
+
+function getStatusFrenchLabel(status: ClientStatus): string {
+  switch (status) {
+    case 'autorise':
+      return 'Autorisé';
+    case 'bloque':
+      return 'Bloqué';
+    case 'suspendu':
+      return 'Suspendu';
+    case 'en_attente':
+      return 'En attente de validation';
+  }
+}
+
+function checkClientSubscriptionBeforeN8n(user: StoredUser, userMessage: string, softwareIdHint?: string): { allowed: boolean; tableResponse?: { content: string; metadata: Record<string, unknown> } } {
+  if (user.role === 'admin') {
+    return { allowed: true };
+  }
+
+  const status = getUserStatus(user);
+  if (status !== 'autorise') {
+    return {
+      allowed: false,
+      tableResponse: {
+        content: `| Abonnement |\n|------------|\n| Accès bloqué (${getStatusFrenchLabel(status)}). Veuillez activer un abonnement ou contacter l'administrateur E-audit. |`,
+        metadata: { format: 'subscription_blocked', status },
+      },
+    };
+  }
+
+  const detectedSoftwareId = detectSoftwareFromMessage(userMessage, softwareIdHint);
+  if (!detectedSoftwareId) {
+    const hasAnyActiveSub = SAAS_SOFTWARES.some((sw) => evaluateSoftwareSecurity(user, sw.id).isActive);
+    if (hasAnyActiveSub) {
+      return { allowed: true };
+    }
+    return {
+      allowed: false,
+      tableResponse: {
+        content: '| Abonnement |\n|------------|\n| Aucun abonnement actif trouvé. Veuillez activer un abonnement et renseigner une clé API conforme pour continuer. |',
+        metadata: { format: 'subscription_required' },
+      },
+    };
+  }
+
+  const sec = evaluateSoftwareSecurity(user, detectedSoftwareId);
+  if (sec.isActive) {
+    return { allowed: true };
+  }
+
+  const reason = !sec.hasSubscription ? `Aucun abonnement actif trouvé pour ${sec.softwareName}.` : !sec.apiKeyConform ? `Clé API manquante ou non conforme pour ${sec.softwareName}.` : `La période de validité de l'abonnement pour ${sec.softwareName} a expiré ou n'est pas valide.`;
+
+  return {
+    allowed: false,
+    tableResponse: {
+      content: `| Abonnement |\n|------------|\n| ${reason} Veuillez activer un abonnement et renseigner une clé API conforme pour continuer. |`,
+      metadata: {
+        format: 'subscription_required',
+        softwareId: detectedSoftwareId,
+        softwareName: sec.softwareName,
+        apiKeyConform: sec.apiKeyConform,
+        periodValid: sec.periodValid,
+      },
+    },
+  };
+}
+
+async function executeWorkflow(user: StoredUser, userMessage: string, workflowType: WorkflowType, attachments?: unknown[], softwareIdHint?: string): Promise<{ content: string; metadata: Record<string, unknown> }> {
+  // Checker abonnement / clé API dans claraApiService avant d'envoyer vers n8n
+  const subCheck = checkClientSubscriptionBeforeN8n(user, userMessage, softwareIdHint);
+  if (!subCheck.allowed && subCheck.tableResponse) {
+    return subCheck.tableResponse;
+  }
+
   if (workflowType === 'n8n-multi-workflow') {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), N8N_TIMEOUT_MS);
@@ -1452,6 +1776,27 @@ export function createApiApp(): express.Express {
     res.json({ status: 'ok', service: 'e-audit-web', port: PORT, serverless: IS_SERVERLESS_RUNTIME });
   });
 
+  function hasValidAdminPortalToken(req: Request): boolean {
+    const adminTokenHeader = req.headers['x-admin-token'];
+    if (typeof adminTokenHeader !== 'string' || !adminTokenHeader.trim()) {
+      return false;
+    }
+    try {
+      const decoded = jwt.verify(adminTokenHeader.trim(), JWT_SECRET) as { adminPortalUnlocked?: boolean };
+      return decoded.adminPortalUnlocked === true;
+    } catch {
+      return false;
+    }
+  }
+
+  function requireAdminMiddleware(req: AuthRequest, res: Response, next: NextFunction): void {
+    if (!req.user || (req.user.role !== 'admin' && !hasValidAdminPortalToken(req))) {
+      res.status(403).json({ success: false, message: 'Accès administrateur requis.' });
+      return;
+    }
+    next();
+  }
+
   // ── Auth Routes ────────────────────────────────────────────────────────────
   app.get('/api/auth/user', (req: Request, res: Response) => {
     const token = getTokenFromRequest(req);
@@ -1466,33 +1811,49 @@ export function createApiApp(): express.Express {
         res.status(401).json({ success: false });
         return;
       }
-      res.json({ success: true, user: { id: user.id, username: user.username, role: user.role } });
+      res.json({ success: true, user: sanitizeClientUser(user) });
     } catch {
       res.status(401).json({ success: false });
     }
   });
 
   app.post('/api/auth/register', authLimiter, async (req: Request, res: Response) => {
-    const { username, password } = req.body as { username?: string; password?: string };
-    const cleanUser = (username || '').trim();
+    const { username, password, nom, prenom, email } = req.body as {
+      username?: string;
+      password?: string;
+      nom?: string;
+      prenom?: string;
+      email?: string;
+    };
+    const cleanEmail = (email || '').trim();
+    const cleanUser = (username || cleanEmail || '').trim();
     if (!cleanUser || cleanUser.length < 3) {
-      res.status(400).json({ success: false, message: "Le nom d'utilisateur doit contenir au moins 3 caractères." });
+      res.status(400).json({ success: false, message: "L'identifiant ou email doit contenir au moins 3 caractères." });
       return;
     }
     if (!password || password.length < 6) {
       res.status(400).json({ success: false, message: 'Le mot de passe doit contenir au moins 6 caractères.' });
       return;
     }
-    if (store.users.some((u) => u.username.toLowerCase() === cleanUser.toLowerCase())) {
-      res.status(409).json({ success: false, message: "Ce nom d'utilisateur existe déjà." });
+    if (store.users.some((u) => u.username.toLowerCase() === cleanUser.toLowerCase() || (cleanEmail && (u.email || '').toLowerCase() === cleanEmail.toLowerCase()))) {
+      res.status(409).json({ success: false, message: 'Cet identifiant ou email existe déjà.' });
       return;
     }
+
+    const regMode = getRegistrationMode();
+    const initialStatus: ClientStatus = regMode === 'cas2' ? 'en_attente' : 'autorise';
 
     const newUser: StoredUser = {
       id: `user_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       username: cleanUser,
+      nom: (nom || '').trim(),
+      prenom: (prenom || '').trim(),
+      email: cleanEmail || (cleanUser.includes('@') ? cleanUser : ''),
       passwordHash: bcrypt.hashSync(password, 10),
       role: 'user',
+      status: initialStatus,
+      subscriptions: [],
+      clientApiKeys: {},
       createdAt: Date.now(),
     };
     store.users.push(newUser);
@@ -1502,7 +1863,7 @@ export function createApiApp(): express.Express {
     res.status(201).json({
       success: true,
       token,
-      user: { id: newUser.id, username: newUser.username, role: newUser.role },
+      user: sanitizeClientUser(newUser),
     });
   });
 
@@ -1514,7 +1875,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const found = store.users.find((u) => u.username.toLowerCase() === cleanUser.toLowerCase());
+    const found = store.users.find((u) => u.username.toLowerCase() === cleanUser.toLowerCase() || ((u.email || '').trim().toLowerCase() === cleanUser.toLowerCase() && cleanUser.includes('@')));
     if (!found || !bcrypt.compareSync(password, found.passwordHash)) {
       res.status(401).json({ success: false, message: 'Identifiants invalides.' });
       return;
@@ -1524,7 +1885,7 @@ export function createApiApp(): express.Express {
     res.json({
       success: true,
       token,
-      user: { id: found.id, username: found.username, role: found.role },
+      user: sanitizeClientUser(found),
     });
   });
 
@@ -1535,6 +1896,440 @@ export function createApiApp(): express.Express {
       sameSite: secure ? 'none' : 'lax',
       secure,
     });
+    res.json({ success: true });
+  });
+
+  app.post('/api/auth/admin-access', authLimiter, (req: Request, res: Response) => {
+    const { password } = req.body as { password?: string };
+    if ((password || '').trim() !== ADMIN_PORTAL_PASSCODE) {
+      res.status(401).json({ success: false, message: 'Mot de passe administrateur incorrect.' });
+      return;
+    }
+
+    ensureDefaultAdmin();
+    const adminUser = store.users.find((u) => u.username.toUpperCase() === 'OHADA') || store.users.find((u) => u.role === 'admin');
+    if (!adminUser) {
+      res.status(500).json({ success: false, message: 'Compte administrateur introuvable.' });
+      return;
+    }
+
+    const token = setAuthCookie(req, res, adminUser, false);
+    const adminToken = jwt.sign({ adminPortalUnlocked: true }, JWT_SECRET, { expiresIn: '12h' });
+    res.json({
+      success: true,
+      token,
+      adminToken,
+      user: sanitizeClientUser(adminUser),
+    });
+  });
+
+  // ── Client Subscriptions & Front-End API Keys ──────────────────────────────
+  app.get('/api/client/subscriptions', authenticateMiddleware, (req: AuthRequest, res: Response) => {
+    const user = store.users.find((u) => u.id === req.user!.id);
+    if (!user) {
+      res.status(404).json({ success: false, message: 'Utilisateur introuvable' });
+      return;
+    }
+    res.json({
+      success: true,
+      softwares: SAAS_SOFTWARES,
+      user: sanitizeClientUser(user),
+    });
+  });
+
+  app.put('/api/client/api-keys', authenticateMiddleware, async (req: AuthRequest, res: Response) => {
+    const user = store.users.find((u) => u.id === req.user!.id);
+    if (!user) {
+      res.status(404).json({ success: false, message: 'Utilisateur introuvable' });
+      return;
+    }
+
+    const { softwareId, apiKey, apiKeys } = req.body as {
+      softwareId?: string;
+      apiKey?: string;
+      apiKeys?: Record<string, string>;
+    };
+
+    if (!user.clientApiKeys) {
+      user.clientApiKeys = {};
+    }
+
+    if (apiKeys && typeof apiKeys === 'object') {
+      for (const [swId, rawKey] of Object.entries(apiKeys)) {
+        if (!SAAS_SOFTWARES.some((s) => s.id === swId)) continue;
+        const normalized = normalizeApiKey(rawKey);
+        if (normalized && !API_KEY_REGEX.test(normalized)) {
+          res.status(400).json({ success: false, message: `Format de clé API invalide pour ${swId}. Format attendu : 4 lettres + "-" + 4 chiffres (ex: ZRAT-3427).` });
+          return;
+        }
+        user.clientApiKeys[swId] = normalized;
+      }
+    } else if (softwareId) {
+      if (!SAAS_SOFTWARES.some((s) => s.id === softwareId)) {
+        res.status(400).json({ success: false, message: 'Logiciel inconnu.' });
+        return;
+      }
+      const normalized = normalizeApiKey(apiKey);
+      if (normalized && !API_KEY_REGEX.test(normalized)) {
+        res.status(400).json({ success: false, message: 'Format de clé API invalide. Format attendu : 4 lettres + "-" + 4 chiffres (ex: ZRAT-3427).' });
+        return;
+      }
+      user.clientApiKeys[softwareId] = normalized;
+    }
+
+    await saveStoreAsync();
+    res.json({
+      success: true,
+      softwares: SAAS_SOFTWARES,
+      user: sanitizeClientUser(user),
+    });
+  });
+
+  // ── Admin SaaS Management Routes (Composant ADMIN & CLIENT - Back end) ─────
+  app.post('/api/admin/unlock', authenticateMiddleware, authLimiter, (req: AuthRequest, res: Response) => {
+    const { password } = req.body as { password?: string };
+    if ((password || '').trim() !== ADMIN_PORTAL_PASSCODE) {
+      res.status(401).json({ success: false, message: 'Mot de passe administrateur incorrect.' });
+      return;
+    }
+    const adminToken = jwt.sign({ adminPortalUnlocked: true, unlockedBy: req.user!.id }, JWT_SECRET, { expiresIn: '12h' });
+    res.json({ success: true, adminToken });
+  });
+
+  app.get('/api/admin/overview', authenticateMiddleware, requireAdminMiddleware, (_req: AuthRequest, res: Response) => {
+    const clients = store.users
+      .filter((u) => u.role !== 'admin')
+      .map((client, idx) => {
+        const subs = (client.subscriptions || []).map((sub, subIdx) => {
+          const sec = evaluateSoftwareSecurity(client, sub.softwareId);
+          return {
+            no: subIdx + 1,
+            id: sub.id,
+            softwareId: sub.softwareId,
+            softwareName: sub.softwareName || sec.softwareName,
+            debutAbonnement: sub.debutAbonnement,
+            finAbonnement: sub.finAbonnement,
+            apiKey: sub.apiKey,
+            clientApiKey: sec.clientApiKey,
+            apiKeyConform: sec.apiKeyConform,
+            periodValid: sec.periodValid,
+            daysRemaining: sec.daysRemaining,
+            isActive: sec.isActive,
+          };
+        });
+        return {
+          no: idx + 1,
+          id: client.id,
+          username: client.username,
+          nom: client.nom || '',
+          prenom: client.prenom || '',
+          email: client.email || '',
+          status: getUserStatus(client),
+          createdAt: client.createdAt,
+          subscriptions: subs,
+        };
+      });
+
+    res.json({
+      success: true,
+      registrationMode: getRegistrationMode(),
+      softwares: SAAS_SOFTWARES,
+      clients,
+    });
+  });
+
+  app.put('/api/admin/settings', authenticateMiddleware, requireAdminMiddleware, async (req: AuthRequest, res: Response) => {
+    const { registrationMode } = req.body as { registrationMode?: RegistrationMode };
+    if (registrationMode !== 'cas1' && registrationMode !== 'cas2') {
+      res.status(400).json({ success: false, message: 'Mode d’inscription invalide (cas1 ou cas2).' });
+      return;
+    }
+    store.settings = { registrationMode };
+    await saveStoreAsync();
+    res.json({ success: true, registrationMode });
+  });
+
+  app.post('/api/admin/clients', authenticateMiddleware, requireAdminMiddleware, async (req: AuthRequest, res: Response) => {
+    const { nom, prenom, email, username, password, status } = req.body as {
+      nom?: string;
+      prenom?: string;
+      email?: string;
+      username?: string;
+      password?: string;
+      status?: ClientStatus;
+    };
+    const cleanEmail = (email || '').trim();
+    const cleanUser = (username || cleanEmail || '').trim();
+    if (!cleanUser || cleanUser.length < 3) {
+      res.status(400).json({ success: false, message: "L'identifiant ou email doit contenir au moins 3 caractères." });
+      return;
+    }
+    if (!password || password.length < 6) {
+      res.status(400).json({ success: false, message: 'Le mot de passe doit contenir au moins 6 caractères.' });
+      return;
+    }
+    if (store.users.some((u) => u.username.toLowerCase() === cleanUser.toLowerCase())) {
+      res.status(409).json({ success: false, message: 'Ce compte client existe déjà.' });
+      return;
+    }
+
+    const validStatuses: ClientStatus[] = ['autorise', 'bloque', 'suspendu', 'en_attente'];
+    const clientStatus: ClientStatus = status && validStatuses.includes(status) ? status : 'autorise';
+
+    const newClient: StoredUser = {
+      id: `user_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      username: cleanUser,
+      nom: (nom || '').trim(),
+      prenom: (prenom || '').trim(),
+      email: cleanEmail,
+      passwordHash: bcrypt.hashSync(password, 10),
+      role: 'user',
+      status: clientStatus,
+      subscriptions: [],
+      clientApiKeys: {},
+      createdAt: Date.now(),
+    };
+    store.users.push(newClient);
+    await saveStoreAsync();
+    res.status(201).json({ success: true, clientId: newClient.id });
+  });
+
+  app.patch('/api/admin/clients/bulk-status', authenticateMiddleware, requireAdminMiddleware, async (req: AuthRequest, res: Response) => {
+    const { userIds, status } = req.body as { userIds?: string[]; status?: ClientStatus };
+    const validStatuses: ClientStatus[] = ['autorise', 'bloque', 'suspendu', 'en_attente'];
+    if (!Array.isArray(userIds) || userIds.length === 0) {
+      res.status(400).json({ success: false, message: 'Veuillez sélectionner au moins un client.' });
+      return;
+    }
+    if (!status || !validStatuses.includes(status)) {
+      res.status(400).json({ success: false, message: 'Statut invalide.' });
+      return;
+    }
+
+    const idSet = new Set(userIds);
+    let updatedCount = 0;
+    for (const user of store.users) {
+      if (user.role !== 'admin' && idSet.has(user.id)) {
+        user.status = status;
+        updatedCount += 1;
+      }
+    }
+
+    if (updatedCount === 0) {
+      res.status(404).json({ success: false, message: 'Aucun client correspondant trouvé.' });
+      return;
+    }
+
+    await saveStoreAsync();
+    res.json({ success: true, updatedCount, status });
+  });
+
+  app.post('/api/admin/clients/bulk-subscriptions', authenticateMiddleware, requireAdminMiddleware, async (req: AuthRequest, res: Response) => {
+    const { userIds, softwareId, debutAbonnement, finAbonnement, apiKey } = req.body as {
+      userIds?: string[];
+      softwareId?: string;
+      debutAbonnement?: string;
+      finAbonnement?: string;
+      apiKey?: string;
+    };
+
+    if (!Array.isArray(userIds) || userIds.length === 0) {
+      res.status(400).json({ success: false, message: 'Veuillez sélectionner au moins un client.' });
+      return;
+    }
+
+    const sw = SAAS_SOFTWARES.find((s) => s.id === softwareId);
+    if (!sw) {
+      res.status(400).json({ success: false, message: 'Logiciel invalide.' });
+      return;
+    }
+
+    const debut = (debutAbonnement || '').trim();
+    const fin = (finAbonnement || '').trim();
+    const startMs = parseDateBoundsMs(debut, false);
+    const endMs = parseDateBoundsMs(fin, true);
+    if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+      res.status(400).json({ success: false, message: 'Les dates d’abonnement sont invalides (fin doit être postérieure au début).' });
+      return;
+    }
+
+    const normalizedProvidedKey = normalizeApiKey(apiKey);
+    if (normalizedProvidedKey && !API_KEY_REGEX.test(normalizedProvidedKey)) {
+      res.status(400).json({ success: false, message: 'Format de clé API invalide. Exemple attendu : ZRAT-3427 (4 lettres + "-" + 4 chiffres).' });
+      return;
+    }
+
+    const idSet = new Set(userIds);
+    let updatedCount = 0;
+    for (const client of store.users) {
+      if (client.role !== 'admin' && idSet.has(client.id)) {
+        if (!client.subscriptions) client.subscriptions = [];
+        const assignedKey = normalizedProvidedKey || generateApiKey();
+        const existing = client.subscriptions.find((s) => s.softwareId === sw.id);
+        if (existing) {
+          existing.debutAbonnement = debut;
+          existing.finAbonnement = fin;
+          existing.apiKey = assignedKey;
+        } else {
+          client.subscriptions.push({
+            id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            softwareId: sw.id,
+            softwareName: sw.name,
+            debutAbonnement: debut,
+            finAbonnement: fin,
+            apiKey: assignedKey,
+          });
+        }
+        updatedCount += 1;
+      }
+    }
+
+    if (updatedCount === 0) {
+      res.status(404).json({ success: false, message: 'Aucun client correspondant trouvé.' });
+      return;
+    }
+
+    await saveStoreAsync();
+    res.status(201).json({ success: true, updatedCount });
+  });
+
+  app.patch('/api/admin/clients/:userId/status', authenticateMiddleware, requireAdminMiddleware, async (req: AuthRequest, res: Response) => {
+    const client = store.users.find((u) => u.id === req.params.userId && u.role !== 'admin');
+    if (!client) {
+      res.status(404).json({ success: false, message: 'Client introuvable.' });
+      return;
+    }
+    const { status } = req.body as { status?: ClientStatus };
+    const validStatuses: ClientStatus[] = ['autorise', 'bloque', 'suspendu', 'en_attente'];
+    if (!status || !validStatuses.includes(status)) {
+      res.status(400).json({ success: false, message: 'Statut invalide.' });
+      return;
+    }
+    client.status = status;
+    await saveStoreAsync();
+    res.json({ success: true, status });
+  });
+
+  app.patch('/api/admin/clients/:userId/password', authenticateMiddleware, requireAdminMiddleware, async (req: AuthRequest, res: Response) => {
+    const client = store.users.find((u) => u.id === req.params.userId && u.role !== 'admin');
+    if (!client) {
+      res.status(404).json({ success: false, message: 'Client introuvable.' });
+      return;
+    }
+    const { password } = req.body as { password?: string };
+    if (!password || password.length < 6) {
+      res.status(400).json({ success: false, message: 'Le nouveau mot de passe doit contenir au moins 6 caractères.' });
+      return;
+    }
+    client.passwordHash = bcrypt.hashSync(password, 10);
+    await saveStoreAsync();
+    res.json({ success: true });
+  });
+
+  app.post('/api/admin/clients/:userId/subscriptions', authenticateMiddleware, requireAdminMiddleware, async (req: AuthRequest, res: Response) => {
+    const client = store.users.find((u) => u.id === req.params.userId && u.role !== 'admin');
+    if (!client) {
+      res.status(404).json({ success: false, message: 'Client introuvable.' });
+      return;
+    }
+    const { softwareId, debutAbonnement, finAbonnement, apiKey } = req.body as {
+      softwareId?: string;
+      debutAbonnement?: string;
+      finAbonnement?: string;
+      apiKey?: string;
+    };
+
+    const sw = SAAS_SOFTWARES.find((s) => s.id === softwareId);
+    if (!sw) {
+      res.status(400).json({ success: false, message: 'Logiciel invalide.' });
+      return;
+    }
+
+    const debut = (debutAbonnement || '').trim();
+    const fin = (finAbonnement || '').trim();
+    const startMs = parseDateBoundsMs(debut, false);
+    const endMs = parseDateBoundsMs(fin, true);
+    if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+      res.status(400).json({ success: false, message: 'Les dates d’abonnement sont invalides (fin doit être postérieure au début).' });
+      return;
+    }
+
+    const cleanKey = normalizeApiKey(apiKey) || generateApiKey();
+    if (!API_KEY_REGEX.test(cleanKey)) {
+      res.status(400).json({ success: false, message: 'Format de clé API invalide. Exemple attendu : ZRAT-3427 (4 lettres + "-" + 4 chiffres).' });
+      return;
+    }
+
+    if (!client.subscriptions) client.subscriptions = [];
+    const existing = client.subscriptions.find((s) => s.softwareId === sw.id);
+    if (existing) {
+      existing.debutAbonnement = debut;
+      existing.finAbonnement = fin;
+      existing.apiKey = cleanKey;
+    } else {
+      client.subscriptions.push({
+        id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        softwareId: sw.id,
+        softwareName: sw.name,
+        debutAbonnement: debut,
+        finAbonnement: fin,
+        apiKey: cleanKey,
+      });
+    }
+
+    await saveStoreAsync();
+    res.status(201).json({ success: true });
+  });
+
+  app.put('/api/admin/clients/:userId/subscriptions/:subId', authenticateMiddleware, requireAdminMiddleware, async (req: AuthRequest, res: Response) => {
+    const client = store.users.find((u) => u.id === req.params.userId && u.role !== 'admin');
+    if (!client) {
+      res.status(404).json({ success: false, message: 'Client introuvable.' });
+      return;
+    }
+    const sub = (client.subscriptions || []).find((s) => s.id === req.params.subId);
+    if (!sub) {
+      res.status(404).json({ success: false, message: 'Abonnement introuvable.' });
+      return;
+    }
+
+    const { debutAbonnement, finAbonnement, apiKey } = req.body as {
+      debutAbonnement?: string;
+      finAbonnement?: string;
+      apiKey?: string;
+    };
+
+    const debut = (debutAbonnement || sub.debutAbonnement).trim();
+    const fin = (finAbonnement || sub.finAbonnement).trim();
+    const startMs = parseDateBoundsMs(debut, false);
+    const endMs = parseDateBoundsMs(fin, true);
+    if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+      res.status(400).json({ success: false, message: 'Dates invalides.' });
+      return;
+    }
+
+    const cleanKey = apiKey !== undefined ? normalizeApiKey(apiKey) : sub.apiKey;
+    if (!API_KEY_REGEX.test(cleanKey)) {
+      res.status(400).json({ success: false, message: 'Format de clé API invalide. Exemple : ZRAT-3427.' });
+      return;
+    }
+
+    sub.debutAbonnement = debut;
+    sub.finAbonnement = fin;
+    sub.apiKey = cleanKey;
+
+    await saveStoreAsync();
+    res.json({ success: true });
+  });
+
+  app.delete('/api/admin/clients/:userId/subscriptions/:subId', authenticateMiddleware, requireAdminMiddleware, async (req: AuthRequest, res: Response) => {
+    const client = store.users.find((u) => u.id === req.params.userId && u.role !== 'admin');
+    if (!client) {
+      res.status(404).json({ success: false, message: 'Client introuvable.' });
+      return;
+    }
+    client.subscriptions = (client.subscriptions || []).filter((s) => s.id !== req.params.subId);
+    await saveStoreAsync();
     res.json({ success: true });
   });
 
@@ -1662,6 +2457,12 @@ export function createApiApp(): express.Express {
 
   app.post('/api/conversations/:id/send', authenticateMiddleware, async (req: AuthRequest, res: Response) => {
     const userId = req.user!.id;
+    const currentUser = store.users.find((u) => u.id === userId);
+    if (!currentUser) {
+      res.status(401).json({ success: false, message: 'Utilisateur introuvable' });
+      return;
+    }
+
     const convId = String(req.params.id);
     const conv = store.conversations.find((c) => c.id === convId && c.userId === userId);
     if (!conv) {
@@ -1669,7 +2470,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const { content, attachments } = req.body as { content?: string; attachments?: unknown[] };
+    const { content, attachments, softwareId } = req.body as { content?: string; attachments?: unknown[]; softwareId?: string };
     const trimmed = (content || '').trim();
     if (!trimmed) {
       res.status(400).json({ success: false, message: 'Le message est vide' });
@@ -1695,7 +2496,7 @@ export function createApiApp(): express.Express {
     await saveStoreAsync();
 
     if (IS_SERVERLESS_RUNTIME) {
-      const result = await executeWorkflow(trimmed, conv.type, attachments);
+      const result = await executeWorkflow(currentUser, trimmed, conv.type, attachments, softwareId);
       const assistantMsg: StoredMessage = {
         id: `msg_${Date.now()}_a_${Math.random().toString(36).slice(2, 6)}`,
         conversationId: conv.id,
@@ -1731,7 +2532,7 @@ export function createApiApp(): express.Express {
     };
     workflowJobs.set(jobId, job);
 
-    const executionPromise = executeWorkflow(trimmed, conv.type, attachments).then(async (result) => {
+    const executionPromise = executeWorkflow(currentUser, trimmed, conv.type, attachments, softwareId).then(async (result) => {
       const assistantMsg: StoredMessage = {
         id: `msg_${Date.now()}_a_${Math.random().toString(36).slice(2, 6)}`,
         conversationId: conv.id,

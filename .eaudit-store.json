@@ -20,6 +20,19 @@
       "passwordHash": "$2a$10$36P7W/VQiNGncHOjVs.gVeHB9prffsiZds8joRZ5MT32vJ00c4L3S",
       "role": "user",
       "createdAt": 1795167459198
+    },
+    {
+      "id": "user_admin_ohada",
+      "username": "OHADA",
+      "nom": "ADMIN",
+      "prenom": "OHADA",
+      "email": "ohada.save@gmail.com",
+      "passwordHash": "$2a$10$4WaU2xcOk3Z7iPQMmarwUeGv260RWjthIT1NuHCzY95L8.6y9pcSC",
+      "role": "admin",
+      "status": "autorise",
+      "subscriptions": [],
+      "clientApiKeys": {},
+      "createdAt": 1795188799438
     }
   ],
   "conversations": [
@@ -402,5 +415,8 @@
       },
       "createdAt": 1795175458035
     }
-  ]
+  ],
+  "settings": {
+    "registrationMode": "cas1"
+  }
 }

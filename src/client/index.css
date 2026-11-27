@@ -86,6 +86,82 @@
   background-color: rgba(31, 41, 55, 0.7);
 }
 
+/* Modélisation design multi-level merged header table */
+.prose table.eaudit-design-table {
+  border-collapse: collapse;
+}
+
+.prose table.eaudit-design-table thead tr th {
+  text-align: center;
+  vertical-align: middle;
+  border-right: 1px solid rgba(255, 255, 255, 0.28);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.28);
+  padding: 9px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 90px;
+}
+
+.prose table.eaudit-design-table thead tr:first-child th:first-child {
+  min-width: 44px;
+}
+
+.prose table.eaudit-design-table thead tr th:last-child {
+  border-right: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.prose table.eaudit-design-table thead tr:last-child th {
+  border-bottom: 2px solid #4d0b01;
+}
+
+.prose table.eaudit-design-table tbody td {
+  border-right: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e5e7eb;
+  font-size: 12.5px;
+  padding: 8px 11px;
+}
+
+.dark .prose table.eaudit-design-table tbody td {
+  border-right-color: #374151;
+  border-bottom-color: #374151;
+}
+
+.prose table.eaudit-design-table tbody td.eaudit-cell-risk-high {
+  background-color: rgba(220, 38, 38, 0.14);
+  color: #991b1b;
+  font-weight: 700;
+  text-align: center;
+}
+
+.dark .prose table.eaudit-design-table tbody td.eaudit-cell-risk-high {
+  background-color: rgba(220, 38, 38, 0.28);
+  color: #fca5a5;
+}
+
+.prose table.eaudit-design-table tbody td.eaudit-cell-risk-med {
+  background-color: rgba(245, 158, 11, 0.16);
+  color: #92400e;
+  font-weight: 700;
+  text-align: center;
+}
+
+.dark .prose table.eaudit-design-table tbody td.eaudit-cell-risk-med {
+  background-color: rgba(245, 158, 11, 0.25);
+  color: #fcd34d;
+}
+
+.prose table.eaudit-design-table tbody td.eaudit-cell-risk-low {
+  background-color: rgba(16, 185, 129, 0.14);
+  color: #065f46;
+  font-weight: 700;
+  text-align: center;
+}
+
+.dark .prose table.eaudit-design-table tbody td.eaudit-cell-risk-low {
+  background-color: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+}
+
 /* Consolidation table styling */
 .claraverse-conso-table {
   margin-bottom: 14px !important;

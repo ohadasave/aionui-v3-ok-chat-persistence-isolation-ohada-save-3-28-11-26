@@ -452,6 +452,8 @@ function resolveEndpointFromRouteKey(routeKey: string): string {
       return `${N8N_BASE_URL}/template`;
     case 'data_analyst_aleatoire_simple':
       return SENTINEL_DATA_ANALYST;
+    case 'modelisation_designer':
+      return `${N8N_BASE_URL}/modelisation_designer`;
     case 'recos_controle_interne':
       return `${N8N_BASE_URL}/recos_contrôle_interne_comptable`;
     case 'recos_revision_comptes':
@@ -597,6 +599,11 @@ function getN8nEndpointWithInfo(userMessage: string): { endpoint: string; caseNa
   else if (msg.includes('Data analyst') || msg.includes('Data Analyst')) {
     routeKey = 'data_analyst_aleatoire_simple';
     caseName = 'Case 50';
+  }
+  // Case 51: Modélisation design
+  else if (msg.includes('Modélisation design') || msg.includes('Modelisation design')) {
+    routeKey = 'modelisation_designer';
+    caseName = 'Case 51';
   }
   // Cases 35-43: Templates de tables (génération locale)
   else if (msg.includes('Template_table_unicolonne')) {
@@ -793,12 +800,252 @@ function convertGenericStructureToMarkdown(data: unknown, depth = 0): string {
   return md;
 }
 
-function renderTableBlock(tableKey: string, tableData: unknown, index: number): string {
+function isModelisationDesignKey(key: string): boolean {
+  const norm = key
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[[\]\s_-]+/g, ' ')
+    .trim();
+  return norm === 'modelisation design' || norm === 'design modelisation';
+}
+
+function normalizeColToken(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getObjectEntryCaseInsensitive(obj: Record<string, unknown>, targetKey: string): unknown {
+  if (targetKey in obj) return obj[targetKey];
+  const normTarget = normalizeColToken(targetKey);
+  const foundKey = Object.keys(obj).find((k) => normalizeColToken(k) === normTarget);
+  return foundKey ? obj[foundKey] : undefined;
+}
+
+function findDesignLevelValue(designObj: Record<string, unknown>, levelNum: number): unknown {
+  const regex = new RegExp(`^\\[?\\s*niveau\\s*${levelNum}\\s*\\]?$`, 'i');
+  const key = Object.keys(designObj).find((k) => regex.test(k.trim()));
+  return key ? designObj[key] : undefined;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function getRiskCellClass(colName: string, cellValue: string): string {
+  const normCol = normalizeColToken(colName);
+  const isRiskColumn = normCol.includes('critic') || normCol.includes('probab') || normCol.includes('impact') || normCol.includes('priorit') || normCol.includes('niveau');
+  if (!isRiskColumn) return '';
+
+  const normVal = normalizeColToken(cellValue);
+  if (normVal.includes('critique') || normVal.includes('eleve') || /\bforte?\b/.test(normVal) || normVal.includes('high') || normVal.includes('(p1)')) {
+    return 'eaudit-cell-risk-high';
+  }
+  if (normVal.includes('moyen') || normVal.includes('modere') || normVal.includes('medium') || normVal.includes('(p2)') || normVal.includes('(p3)')) {
+    return 'eaudit-cell-risk-med';
+  }
+  if (normVal.includes('faible') || normVal.includes('mineur') || normVal.includes('low') || normVal.includes('(p4)')) {
+    return 'eaudit-cell-risk-low';
+  }
+  return '';
+}
+
+function buildColumnPathsFromDesignSpec(designSpec: Record<string, unknown>): {
+  pathMap: Map<string, string[]>;
+  orderedNormKeys: string[];
+} {
+  const pathMap = new Map<string, string[]>();
+  const orderedNormKeys: string[] = [];
+
+  const registerPath = (leafName: string, path: string[]) => {
+    const norm = normalizeColToken(leafName);
+    if (!norm) return;
+    if (!pathMap.has(norm)) {
+      orderedNormKeys.push(norm);
+    }
+    pathMap.set(norm, path.filter(Boolean));
+  };
+
+  const designBlocks: Array<Record<string, unknown>> = [];
+  if (findDesignLevelValue(designSpec, 1) !== undefined) {
+    designBlocks.push(designSpec);
+  } else {
+    Object.values(designSpec).forEach((val) => {
+      if (val && typeof val === 'object' && !Array.isArray(val)) {
+        designBlocks.push(val as Record<string, unknown>);
+      }
+    });
+  }
+
+  designBlocks.forEach((block) => {
+    const rawL1 = findDesignLevelValue(block, 1);
+    const l1 = Array.isArray(rawL1) ? String(rawL1[0] ?? '').trim() : typeof rawL1 === 'string' ? rawL1.trim() : '';
+    const rawL2 = findDesignLevelValue(block, 2);
+    const rawL3 = findDesignLevelValue(block, 3);
+    const rawL4 = findDesignLevelValue(block, 4);
+    const rawCovered = getObjectEntryCaseInsensitive(block, 'Colonnes couvertes');
+
+    if (Array.isArray(rawL2)) {
+      rawL2.forEach((item2) => {
+        const name2 = String(item2 ?? '').trim();
+        if (!name2) return;
+        const children3 = rawL3 && typeof rawL3 === 'object' && !Array.isArray(rawL3) ? getObjectEntryCaseInsensitive(rawL3 as Record<string, unknown>, name2) : undefined;
+
+        if (Array.isArray(children3) && children3.length > 0) {
+          children3.forEach((item3) => {
+            const name3 = String(item3 ?? '').trim();
+            if (!name3) return;
+            const children4 = rawL4 && typeof rawL4 === 'object' && !Array.isArray(rawL4) ? getObjectEntryCaseInsensitive(rawL4 as Record<string, unknown>, name3) : undefined;
+
+            if (Array.isArray(children4) && children4.length > 0) {
+              children4.forEach((item4) => {
+                const name4 = String(item4 ?? '').trim();
+                if (name4) registerPath(name4, [l1, name2, name3, name4]);
+              });
+            } else {
+              registerPath(name3, [l1, name2, name3]);
+            }
+          });
+        } else {
+          registerPath(name2, [l1, name2]);
+        }
+      });
+    } else if (rawL2 && typeof rawL2 === 'object') {
+      Object.entries(rawL2 as Record<string, unknown>).forEach(([group2, children]) => {
+        if (Array.isArray(children)) {
+          children.forEach((leaf) => {
+            const leafName = String(leaf ?? '').trim();
+            if (leafName) registerPath(leafName, [l1, group2.trim(), leafName]);
+          });
+        }
+      });
+    }
+
+    if (Array.isArray(rawCovered)) {
+      rawCovered.forEach((colItem) => {
+        const colName = String(colItem ?? '').trim();
+        if (!colName) return;
+        const norm = normalizeColToken(colName);
+        if (!pathMap.has(norm)) {
+          registerPath(colName, l1 ? [l1, colName] : [colName]);
+        }
+      });
+    }
+  });
+
+  return { pathMap, orderedNormKeys };
+}
+
+function convertDesignTableToHtml(data: Record<string, unknown>[], designSpec: Record<string, unknown>): string {
+  if (!Array.isArray(data) || data.length === 0) {
+    return '\n\n*Aucune donnée disponible*\n\n';
+  }
+
+  const rawColumns = Object.keys(data[0]);
+  const { pathMap, orderedNormKeys } = buildColumnPathsFromDesignSpec(designSpec);
+
+  const rawColByNorm = new Map<string, string>();
+  rawColumns.forEach((col) => {
+    rawColByNorm.set(normalizeColToken(col), col);
+  });
+
+  const firstCoveredIdx = rawColumns.findIndex((c) => pathMap.has(normalizeColToken(c)));
+  const leadingUncovered = firstCoveredIdx > 0 ? rawColumns.slice(0, firstCoveredIdx) : [];
+  const usedNorms = new Set<string>(leadingUncovered.map((c) => normalizeColToken(c)));
+  const finalColumns: Array<{ rawKey: string; path: string[] }> = [];
+
+  const formatLeafDisplay = (col: string) => (normalizeColToken(col) === 'no' ? 'N°' : col.charAt(0).toUpperCase() + col.slice(1).replace(/_/g, ' '));
+
+  leadingUncovered.forEach((col) => {
+    finalColumns.push({ rawKey: col, path: [formatLeafDisplay(col)] });
+  });
+
+  orderedNormKeys.forEach((norm) => {
+    const matchedRaw = rawColByNorm.get(norm);
+    if (matchedRaw && !usedNorms.has(norm)) {
+      usedNorms.add(norm);
+      finalColumns.push({ rawKey: matchedRaw, path: pathMap.get(norm) || [formatLeafDisplay(matchedRaw)] });
+    }
+  });
+
+  rawColumns.forEach((col) => {
+    const norm = normalizeColToken(col);
+    if (!usedNorms.has(norm)) {
+      usedNorms.add(norm);
+      finalColumns.push({ rawKey: col, path: pathMap.get(norm) || [formatLeafDisplay(col)] });
+    }
+  });
+
+  const colCount = finalColumns.length;
+  const maxDepth = Math.max(1, ...finalColumns.map((c) => c.path.length));
+  const occupied: boolean[][] = Array.from({ length: maxDepth }, () => Array<boolean>(colCount).fill(false));
+
+  let theadHtml = '';
+  for (let r = 0; r < maxDepth; r++) {
+    let rowHtml = '';
+    for (let c = 0; c < colCount; c++) {
+      if (occupied[r][c]) continue;
+      const path = finalColumns[c].path;
+      if (r >= path.length) continue;
+
+      const label = path[r];
+      const isLeaf = r === path.length - 1;
+      const rowspan = isLeaf ? maxDepth - r : 1;
+      let colspan = 1;
+
+      if (!isLeaf) {
+        const prefix = path.slice(0, r + 1).join('\u0000');
+        for (let c2 = c + 1; c2 < colCount; c2++) {
+          if (occupied[r][c2]) break;
+          const p2 = finalColumns[c2].path;
+          if (p2.length <= r + 1) break;
+          if (p2.slice(0, r + 1).join('\u0000') !== prefix) break;
+          colspan++;
+        }
+      }
+
+      for (let rr = r; rr < r + rowspan; rr++) {
+        for (let cc = c; cc < c + colspan; cc++) {
+          occupied[rr][cc] = true;
+        }
+      }
+
+      const attrs = (colspan > 1 ? ` colspan="${colspan}"` : '') + (rowspan > 1 ? ` rowspan="${rowspan}"` : '');
+      rowHtml += `<th${attrs}>${escapeHtml(label)}</th>`;
+    }
+    theadHtml += `<tr>${rowHtml}</tr>`;
+  }
+
+  let tbodyHtml = '';
+  data.forEach((row) => {
+    let rowCellsHtml = '';
+    finalColumns.forEach(({ rawKey }) => {
+      const value = row ? row[rawKey] : undefined;
+      const rawStr = value === null || value === undefined || String(value).trim() === '' ? '-' : String(value).trim();
+      const riskClass = rawStr !== '-' ? getRiskCellClass(rawKey, rawStr) : '';
+      const classAttr = riskClass ? ` class="${riskClass}"` : '';
+      const safeText = escapeHtml(rawStr).replace(/\r?\n/g, '<br/>');
+      rowCellsHtml += `<td${classAttr}>${safeText}</td>`;
+    });
+    tbodyHtml += `<tr>${rowCellsHtml}</tr>`;
+  });
+
+  return `\n\n<table class="eaudit-design-table min-w-full" data-design-table="true"><thead>${theadHtml}</thead><tbody>${tbodyHtml}</tbody></table>\n\n`;
+}
+
+function renderTableBlock(tableKey: string, tableData: unknown, index: number, designSpec?: Record<string, unknown> | null): string {
   const tableType = detectTableType(tableKey, tableData);
   switch (tableType) {
     case 'header':
       return convertHeaderTableToMarkdown(tableData as Record<string, unknown>, index);
     case 'data_array':
+      if (designSpec) {
+        return convertDesignTableToHtml(tableData as Record<string, unknown>[], designSpec);
+      }
       return convertArrayTableToMarkdown('', tableData as Record<string, unknown>[]);
     case 'download':
       return convertDownloadTableToMarkdown(tableData);
@@ -829,29 +1076,56 @@ function convertStructuredDataToMarkdown(data: Record<string, unknown>): string 
       return convertGenericStructureToMarkdown(data);
     }
 
+    let designSpec: Record<string, unknown> | null = null;
+    const rootDesignKey = Object.keys(data).find((k) => isModelisationDesignKey(k));
+    if (rootDesignKey && data[rootDesignKey] && typeof data[rootDesignKey] === 'object' && !Array.isArray(data[rootDesignKey])) {
+      designSpec = data[rootDesignKey] as Record<string, unknown>;
+    }
+
     // Format Case 25: Toutes les tables dans un seul objet [{ "table 1": ..., "table 2": ... }]
     if (etapeMission.length === 1 && etapeMission[0] && typeof etapeMission[0] === 'object' && !Array.isArray(etapeMission[0])) {
       const firstElement = etapeMission[0] as Record<string, unknown>;
       const keys = Object.keys(firstElement);
+      const inlineDesignKey = keys.find((k) => isModelisationDesignKey(k));
+      if (!designSpec && inlineDesignKey && firstElement[inlineDesignKey] && typeof firstElement[inlineDesignKey] === 'object' && !Array.isArray(firstElement[inlineDesignKey])) {
+        designSpec = firstElement[inlineDesignKey] as Record<string, unknown>;
+      }
       const hasTableKeys = keys.some((key) => /^table\s+\d+$/i.test(key));
       if (hasTableKeys) {
-        const sortedKeys = keys.sort((a, b) => {
-          const numA = parseInt(a.match(/\d+/)?.[0] || '0', 10);
-          const numB = parseInt(b.match(/\d+/)?.[0] || '0', 10);
-          return numA - numB;
-        });
+        const sortedKeys = keys
+          .filter((k) => !isModelisationDesignKey(k))
+          .sort((a, b) => {
+            const numA = parseInt(a.match(/\d+/)?.[0] || '0', 10);
+            const numB = parseInt(b.match(/\d+/)?.[0] || '0', 10);
+            return numA - numB;
+          });
         sortedKeys.forEach((tableKey, index) => {
-          markdown += renderTableBlock(tableKey, firstElement[tableKey], index);
+          markdown += renderTableBlock(tableKey, firstElement[tableKey], index, designSpec);
         });
         return markdown;
       }
     }
 
+    if (!designSpec) {
+      for (const item of etapeMission) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          const itemObj = item as Record<string, unknown>;
+          const dk = Object.keys(itemObj).find((k) => isModelisationDesignKey(k));
+          if (dk && itemObj[dk] && typeof itemObj[dk] === 'object' && !Array.isArray(itemObj[dk])) {
+            designSpec = itemObj[dk] as Record<string, unknown>;
+            break;
+          }
+        }
+      }
+    }
+
     // Format original: chaque table dans un objet séparé
     (etapeMission as Record<string, unknown>[]).forEach((tableObj, index) => {
+      if (!tableObj || typeof tableObj !== 'object') return;
       const tableKey = Object.keys(tableObj)[0];
       if (!tableKey) return;
-      markdown += renderTableBlock(tableKey, tableObj[tableKey], index);
+      if (isModelisationDesignKey(tableKey) && designSpec) return;
+      markdown += renderTableBlock(tableKey, tableObj[tableKey], index, designSpec);
     });
   } catch (err) {
     markdown = `**Erreur de conversion**\n\n\`\`\`json\n${JSON.stringify(data, null, 2)}\n\`\`\``;
@@ -1348,6 +1622,21 @@ function normalizeN8nResponse(rawResult: unknown, endpoint?: string): { content:
       const msgContent = (obj.message as Record<string, unknown>).content as string;
       return { content: msgContent, metadata: { format: 'provider_bridge' } };
     }
+
+    if (
+      Object.keys(obj).some((k) => {
+        const lower = k.toLowerCase();
+        return lower.includes('etape') || lower.includes('programme') || isModelisationDesignKey(k);
+      })
+    ) {
+      const md = convertStructuredDataToMarkdown(obj);
+      return { content: md, metadata: { format: 'modelisation_design_direct_object', contentLength: md.length } };
+    }
+  }
+
+  if (Array.isArray(result) && result.length > 0 && result.some((item) => item && typeof item === 'object' && Object.keys(item as Record<string, unknown>).some((k) => isModelisationDesignKey(k)))) {
+    const md = convertStructuredDataToMarkdown({ 'Etape mission - Programme': result });
+    return { content: md, metadata: { format: 'modelisation_design_direct_array', contentLength: md.length } };
   }
 
   return {

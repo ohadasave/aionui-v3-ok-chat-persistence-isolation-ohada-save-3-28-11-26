@@ -35,6 +35,24 @@ function getTableSignature(table: HTMLTableElement): string {
   return `${idx}:${headers.slice(0, 80)}`;
 }
 
+function mergeUniqueMessages(existing: Message[], incoming: Message[]): Message[] {
+  const byId = new Map<string, Message>();
+  for (const m of existing) {
+    byId.set(m.id, m);
+  }
+  for (const m of incoming) {
+    byId.set(m.id, m);
+  }
+  return Array.from(byId.values()).sort((a, b) => a.createdAt - b.createdAt);
+}
+
+function appendUniqueMessage(prev: Message[], msg: Message): Message[] {
+  if (prev.some((m) => m.id === msg.id)) {
+    return prev.map((m) => (m.id === msg.id ? msg : m));
+  }
+  return [...prev, msg];
+}
+
 const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
@@ -66,6 +84,11 @@ const App: React.FC = () => {
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const activeConversationIdRef = useRef<string | null>(activeConversationId);
+
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId;
+  }, [activeConversationId]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -143,11 +166,19 @@ const App: React.FC = () => {
     setLoadingConv(true);
     try {
       const { ok, data } = await apiFetch<{ success: boolean; conversation?: Conversation; messages?: Message[] }>(`/api/conversations/${convId}`);
-      if (ok && data.success) {
-        setMessages(Array.isArray(data.messages) ? data.messages : []);
+      if (ok && data.success && activeConversationIdRef.current === convId) {
+        const loaded = Array.isArray(data.messages) ? data.messages : [];
+        setMessages((prev) =>
+          mergeUniqueMessages(
+            prev.filter((m) => m.conversationId === convId),
+            loaded
+          )
+        );
       }
     } finally {
-      setLoadingConv(false);
+      if (activeConversationIdRef.current === convId) {
+        setLoadingConv(false);
+      }
     }
   }, []);
 
@@ -221,7 +252,8 @@ const App: React.FC = () => {
     });
     if (ok && data.success && data.conversation) {
       const created = data.conversation;
-      setConversations((prev) => [created, ...prev]);
+      setConversations((prev) => (prev.some((c) => c.id === created.id) ? prev : [created, ...prev]));
+      activeConversationIdRef.current = created.id;
       setActiveConversationId(created.id);
       setMessages([]);
       return created;
@@ -257,7 +289,7 @@ const App: React.FC = () => {
       if (!ok || !data.success) break;
       if (data.status === 'completed') {
         if (data.assistantMessage) {
-          setMessages((prev) => [...prev, data.assistantMessage!]);
+          setMessages((prev) => appendUniqueMessage(prev, data.assistantMessage!));
         }
         if (data.conversation) {
           setConversations((prev) => prev.map((c) => (c.id === data.conversation!.id ? data.conversation! : c)));
@@ -300,7 +332,7 @@ const App: React.FC = () => {
       if (!ok || !data.success) return;
 
       if (data.userMessage) {
-        setMessages((prev) => [...prev, data.userMessage!]);
+        setMessages((prev) => appendUniqueMessage(prev, data.userMessage!));
       }
       if (data.conversation) {
         setConversations((prev) => {
@@ -313,7 +345,7 @@ const App: React.FC = () => {
       if (data.pending && data.jobId) {
         await pollJobCompletion(targetConvId, data.jobId);
       } else if (data.assistantMessage) {
-        setMessages((prev) => [...prev, data.assistantMessage!]);
+        setMessages((prev) => appendUniqueMessage(prev, data.assistantMessage!));
       }
     } finally {
       setSending(false);

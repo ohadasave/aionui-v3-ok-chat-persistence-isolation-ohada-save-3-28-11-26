@@ -8,6 +8,8 @@ import MarkdownMessage from './components/MarkdownMessage';
 import ApiKeyClientModal from './components/ApiKeyClientModal';
 import AdminDashboard from './components/AdminDashboard';
 import AdminPasswordModal from './components/AdminPasswordModal';
+import ScreenSelector from './components/ScreenSelector';
+import { debouncedAdjust, getCurrentScreenMode } from './utils/screenManager';
 
 function formatShortDate(ts: number): string {
   try {
@@ -193,6 +195,15 @@ const App: React.FC = () => {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, sending]);
+
+  useEffect(() => {
+    const mode = getCurrentScreenMode();
+    if (mode === 'normal' || activeView !== 'chat') return;
+    const timer = setTimeout(() => {
+      debouncedAdjust();
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [sidebarOpen, activeView, activeConversationId, messages.length]);
 
   // Expose claraverseSyncAPI bridge for public/scripts/conso.js
   useEffect(() => {
@@ -583,6 +594,7 @@ const App: React.FC = () => {
               </div>
               <div className='flex items-center gap-3'>
                 <span className='hidden sm:block text-xs text-gray-400 dark:text-gray-500'>Automatisez vos activités, d&apos;audit, risque et contrôle</span>
+                <ScreenSelector showLabel={false} />
                 <button type='button' onClick={handleAdminButtonClick} className='inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#6b1102]/10 hover:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff8a7a] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0' title='Accéder à la Page Admin'>
                   <Shield className='w-3.5 h-3.5' />
                   <span>Admin</span>
@@ -613,7 +625,7 @@ const App: React.FC = () => {
             )}
 
             {/* Messages Scroll Area */}
-            <div ref={messagesContainerRef} className='flex-1 overflow-y-auto px-4 sm:px-8 py-6 space-y-5 eaudit-scroll'>
+            <div ref={messagesContainerRef} data-widescreen-scroll='true' className='flex-1 overflow-y-auto px-4 sm:px-8 py-6 space-y-5 eaudit-scroll'>
               {loadingConv ? (
                 <div className='h-full flex items-center justify-center text-sm text-gray-400 gap-2'>
                   <Loader2 className='w-4 h-4 animate-spin text-[#6b1102]' />
@@ -652,7 +664,7 @@ const App: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <div className='max-w-5xl mx-auto space-y-5'>
+                <div data-widescreen-target='container' className='max-w-5xl mx-auto space-y-5'>
                   {messages.map((msg) =>
                     msg.role === 'user' ? (
                       <div key={msg.id} className='flex justify-end'>
@@ -663,17 +675,19 @@ const App: React.FC = () => {
                         <div className='w-8 h-8 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 flex items-center justify-center shrink-0 shadow-xs mt-1'>
                           <img src='/logo.png' alt='E-audit' className='w-6 h-6 object-contain' />
                         </div>
-                        <div className='flex-1 min-w-0 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl rounded-tl-sm px-5 py-4 shadow-xs'>
-                          <MarkdownMessage messageId={msg.id} content={msg.content} isDark={isDark} onUpdateMessageContent={handleUpdateMessageContent} />
-                          <div className='mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-400'>
-                            <span>
-                              {formatTime(msg.createdAt)}
-                              {msg.metadata?.format ? ` · ${String(msg.metadata.format)}` : ''}
-                            </span>
-                            <button type='button' onClick={() => void handleCopyMessage(msg.id, msg.content)} className='inline-flex items-center gap-1 hover:text-gray-700 dark:hover:text-gray-200 transition-colors cursor-pointer'>
-                              {copiedMsgId === msg.id ? <Check className='w-3.5 h-3.5 text-emerald-500' /> : <Copy className='w-3.5 h-3.5' />}
-                              <span>{copiedMsgId === msg.id ? 'Copié' : 'Copier'}</span>
-                            </button>
+                        <div data-widescreen-target='bubble' className='flex-1 min-w-0'>
+                          <div data-widescreen-target='bubble-inner' className='bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl rounded-tl-sm px-5 py-4 shadow-xs'>
+                            <MarkdownMessage messageId={msg.id} content={msg.content} isDark={isDark} onUpdateMessageContent={handleUpdateMessageContent} />
+                            <div className='mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-400'>
+                              <span>
+                                {formatTime(msg.createdAt)}
+                                {msg.metadata?.format ? ` · ${String(msg.metadata.format)}` : ''}
+                              </span>
+                              <button type='button' onClick={() => void handleCopyMessage(msg.id, msg.content)} className='inline-flex items-center gap-1 hover:text-gray-700 dark:hover:text-gray-200 transition-colors cursor-pointer'>
+                                {copiedMsgId === msg.id ? <Check className='w-3.5 h-3.5 text-emerald-500' /> : <Copy className='w-3.5 h-3.5' />}
+                                <span>{copiedMsgId === msg.id ? 'Copié' : 'Copier'}</span>
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </div>

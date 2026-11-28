@@ -7,8 +7,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import ReactDOM from 'react-dom';
-import { Play, ChevronRight, FileText, Shield, ClipboardList, FileCheck, AlertTriangle, Map, BarChart3, Calculator, Briefcase, X, Zap, TrendingUp, User, Package, Building, Users, Truck, UserCheck, PiggyBank, Receipt, Target, FileSearch, CheckSquare, BookOpen, HelpCircle, Settings, GraduationCap, Cog, Lock, Layers } from 'lucide-react';
-import type { EvaluatedSoftwareSecurity } from '../types';
+import { Play, ChevronRight, FileText, Shield, ClipboardList, FileCheck, AlertTriangle, Map, BarChart3, Calculator, Briefcase, X, Zap, TrendingUp, User, Package, Building, Users, Truck, UserCheck, PiggyBank, Receipt, Target, FileSearch, CheckSquare, BookOpen, HelpCircle, Settings, GraduationCap, Cog } from 'lucide-react';
 
 // ============================================================
 // TYPES
@@ -61,10 +60,8 @@ interface LogicielItem {
 }
 
 interface DemarrerMenuProps {
-  onInsertCommand: (command: string, softwareId?: string) => void;
+  onInsertCommand: (command: string) => void;
   disabled?: boolean;
-  softwareAccess?: Record<string, EvaluatedSoftwareSecurity>;
-  userRole?: 'admin' | 'user';
 }
 
 // ============================================================
@@ -180,20 +177,6 @@ const MENU_DATA: LogicielItem[] = [
 [Guide des commandes] : Activate
 [Nb de lignes] = 30`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Processus] = rapprochements bancaires
-[Etape précédente] = Cartographie des risques
-[Etape de mission] = Collecte documentaire
-[Modele] : Processus, document, Direction, operationnel
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 30`,
-              },
             ],
           },
           {
@@ -275,20 +258,6 @@ const MENU_DATA: LogicielItem[] = [
 [Variable 1] = Contenu de [Variable 1]
 [Variable 2] = Contenu de [Variable 2]
 [Guide des commandes] : Activate
-[Nb de lignes] = 30`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Processus] = rapprochements bancaires
-[Etape précédente] = Collecte documentaire
-[Etape de mission] = Questionnaire prise de connaissance
-[Modele] : Processus, sous processus, Questionnaire de prise de connaissance
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
 [Nb de lignes] = 30`,
               },
             ],
@@ -374,20 +343,6 @@ const MENU_DATA: LogicielItem[] = [
 [Guide des commandes] : Activate
 [Nb de lignes] = 30`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Processus] = rapprochements bancaires
-[Etape précédente] = Questionnaire prise de connaissance
-[Etape de mission] = Cartographie des processus
-[Modele] : Cycle, Processus, sous processus, operations
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 30`,
-              },
             ],
           },
           {
@@ -466,20 +421,6 @@ const MENU_DATA: LogicielItem[] = [
 [Variable 1] = Contenu de [Variable 1]
 [Variable 2] = Contenu de [Variable 2]
 [Guide des commandes] : Activate
-[Nb de lignes] = 40`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = /Cartographie des risques
-[Processus] = Sécurité trésorerie
-[Modele] : operationnel, risque, évaluation risque, probabilité, impact, controle audit
-[Matrice de criticite] = Matrice numerique - 5 niveau
-[Integration] = integration_min
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
 [Nb de lignes] = 40`,
               },
             ],
@@ -565,20 +506,6 @@ const MENU_DATA: LogicielItem[] = [
 [Guide des commandes] : Activate
 [Nb de lignes] = 30`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Processus] = rapprochements bancaires
-[Etape précédente] = Cartographie des risques
-[Etape de mission] = Referentiel de controle interne
-[Modele] : Processus, Tache clé, objectif de contrôle, risques, contrôles clé
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 30`,
-              },
             ],
           },
           {
@@ -660,20 +587,6 @@ const MENU_DATA: LogicielItem[] = [
 [Variable 1] = Contenu de [Variable 1]
 [Variable 2] = Contenu de [Variable 2]
 [Guide des commandes] : Activate
-[Nb de lignes] = 30`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Processus] = rapprochements bancaires
-[Etape précédente] = Referentiel de controle interne
-[Etape de mission] = Rapport d'orientation
-[Modele] : Processus, Objectifs generaux de contrôle interne, Objectifs spécifiques
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
 [Nb de lignes] = 30`,
               },
             ],
@@ -761,21 +674,6 @@ const MENU_DATA: LogicielItem[] = [
 [Guide des commandes] : Activate
 [Nb de lignes] = 20`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Programme de travail
-[Processus] = inventaire de caisse
-[Modele] : Point de controle, Risque, assertion, anomalie courantes, document
-[Extension] = objectif de controle, document
-[Integration] = integration_min
-[Directive] = Cibler uniquement les operations d'inventaire de caisse en priorite
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 20`,
-              },
             ],
           },
         ],
@@ -808,17 +706,6 @@ const MENU_DATA: LogicielItem[] = [
 [Modele de test] = no, compte, site, libelle, solde BG, Solde Pv inventaire
 [Nb de lignes] = 15
 [Demo] = Activate`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Couverture
-[Processus] = Sécurité trésorerie
-[Contrôle] = Verifier l exhaustivite des inventaires de caisse
-[Modele de test] = no, compte, site, libelle, solde BG, Solde Pv inventaire
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 15`,
               },
             ],
           },
@@ -904,19 +791,6 @@ const MENU_DATA: LogicielItem[] = [
 [Variable 2] = Contenu de [Variable 2]
 [Guide des commandes] : Activate`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = /Frap
-[Processus] = Elaboration des rapprochement bancaires
-[Assertion] = validité, formalisation
-[Anomalie] = les rapprochements bancaire ne sont pas verifié par le DAF
-[Constat] = inexistence de rapprochement bancaires signés pour les mois de juin a decembre 2025
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
-              },
             ],
           },
           {
@@ -986,18 +860,6 @@ const MENU_DATA: LogicielItem[] = [
 [Modèle] = 
 [Pièces jointes] = Frap de la mission
 [Guide des commandes] : Activate`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = /Table synthese
-[Command Manuel] = Étape mission
-[Étape précédente] = Frap
-[Étape mission] = Synthèse des Frap
-[Modèle] = 
-[Pièces jointes] = Frap de la mission
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
               },
             ],
           },
@@ -1069,18 +931,6 @@ const MENU_DATA: LogicielItem[] = [
 [Pièces jointes] = Synthèse des Frap
 [Guide des commandes] : Activate`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = /Table rapport_provisoire
-[Command Manuel] = Étape mission
-[Étape précédente] = Synthèse des Frap
-[Étape mission] = Rapport provisoire
-[Modèle] = 
-[Pièces jointes] = Synthèse des Frap
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
-              },
             ],
           },
           {
@@ -1088,67 +938,9 @@ const MENU_DATA: LogicielItem[] = [
             label: 'Réunion de clôture',
             norme: '11.3 Communication des résultats',
             icon: <CheckSquare className='w-4 h-4' />,
-            modes: [
-              {
-                id: 'normal',
-                label: 'Mode normal',
-                command: `[Command] = Réunion de clôture
+            command: `[Command] = Réunion de clôture
 [Processus] = 
 [Objectif] = `,
-              },
-              {
-                id: 'demo',
-                label: 'Demo',
-                command: `[Demo] = Activate
-[Command] = Réunion de clôture
-[Processus] = 
-[Objectif] = `,
-              },
-              {
-                id: 'avance',
-                label: 'Avancé',
-                command: `[Mode] = Avancé
-[Command] = Réunion de clôture
-[Processus] = 
-[Objectif] = `,
-              },
-              {
-                id: 'methodo',
-                label: 'Methodo audit',
-                command: `[Mode] = Avancé
-- [Methodo audit] : Activate
-[Command] = Réunion de clôture
-[Processus] = 
-[Objectif] = `,
-              },
-              {
-                id: 'guide-commandes',
-                label: 'Guide des commandes',
-                command: `[Mode] = Avancé
-[Guide des commandes] : Activate
-[Command] = Réunion de clôture
-[Processus] = 
-[Objectif] = `,
-              },
-              {
-                id: 'manuel',
-                label: 'Manuel',
-                command: `[Mode] = Manuel
-[Command] = Réunion de clôture
-[Processus] = 
-[Objectif] = `,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Mode] = Avancé
-[Command] = Réunion de clôture
-[Processus] = 
-[Objectif] = 
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
-              },
-            ],
           },
           {
             id: 'rapport-final',
@@ -1217,18 +1009,6 @@ const MENU_DATA: LogicielItem[] = [
 [Modèle] = 
 [Pièces jointes] = Rapport provisoire
 [Guide des commandes] : Activate`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = /Table rapport_final
-[Command Manuel] = Étape mission
-[Étape précédente] = Rapport provisoire
-[Étape mission] = Rapport final
-[Modèle] = 
-[Pièces jointes] = Rapport provisoire
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
               },
             ],
           },
@@ -1299,18 +1079,6 @@ const MENU_DATA: LogicielItem[] = [
 [Modèle] = 
 [Pièces jointes] = Rapport final
 [Guide des commandes] : Activate`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = /Table suivi_recos
-[Command Manuel] = Étape mission
-[Étape précédente] = Rapport final
-[Étape mission] = Suivi des recos
-[Modèle] = 
-[Pièces jointes] = Rapport final
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
               },
             ],
           },
@@ -7649,22 +7417,6 @@ Contenu de [Contexte de base]
 [Router] = Document
 [Nb de lignes] = 50`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Logiciel] = E-audit plan
-[Cycle] = Tresorerie
-[Processus] = rapprochements bancaires
-[Etape précédente] = Prise de connaissance
-[Etape de mission] = Cartographie des processus
-[Modele] = Cycle, processus, sous processus, operations
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 50`,
-              },
             ],
           },
           {
@@ -7724,21 +7476,6 @@ Contenu de [Contexte de base]
 [Variable 1] = Contenu de [Variable 1]
 [Variable 2] = Contenu de [Variable 2]
 [Router] = Document
-[Nb de lignes] = 50`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Logiciel] = E-audit plan
-[Processus] = rapprochements bancaires
-[Etape précédente] = Cartographie des processus
-[Etape de mission] = Question Identification des risques
-[Modele] = Processus, sous processus, Questionnaire Identification des risques, Dispositif de maitrise des risques attendus
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
 [Nb de lignes] = 50`,
               },
             ],
@@ -7802,21 +7539,6 @@ Contenu de [Contexte de base]
 [Router] = Document
 [Nb de lignes] = 50`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Logiciel] = E-audit plan
-[Processus] = rapprochements bancaires
-[Etape précédente] = Question Identification des risques
-[Etape de mission] = Identification des risques
-[Modele] = sous processus, Point de controle, risque
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 50`,
-              },
             ],
           },
           {
@@ -7878,21 +7600,6 @@ Contenu de [Contexte de base]
 [Router] = Document
 [Nb de lignes] = 50`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Logiciel] = E-audit plan
-[Processus] = rapprochements bancaires
-[Etape précédente] = Identification des risques
-[Etape de mission] = Evaluation des risques
-[Modele] = Point de controle, risque, évaluation risque, probabilité, impact
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 50`,
-              },
             ],
           },
           {
@@ -7952,21 +7659,6 @@ Contenu de [Contexte de base]
 [Variable 1] = Contenu de [Variable 1]
 [Variable 2] = Contenu de [Variable 2]
 [Router] = Document
-[Nb de lignes] = 50`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Logiciel] = E-audit plan
-[Processus] = rapprochements bancaires
-[Etape précédente] = Evaluation des risques
-[Etape de mission] = Plan d'action de couverture des risques
-[Modele] = Point de controle, risque, évaluation risque, probabilité, impact, Plan d'action de couverture des risques
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
 [Nb de lignes] = 50`,
               },
             ],
@@ -8034,22 +7726,6 @@ Contenu de [Contexte de base]
 [Router] = Document
 [Nb de lignes] = 50`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Logiciel] = E-audit plan
-[Processus] = rapprochements bancaires
-[Etape précédente] = Cartographie des risques N-1
-[Etape de mission] = Cartographie des risques
-[Modele] = Point de controle, risque, évaluation risque, probabilité, impact, controle audit
-[Extension] = objectif de controle, document
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 50`,
-              },
             ],
           },
           {
@@ -8109,21 +7785,6 @@ Contenu de [Contexte de base]
 [Variable 1] = Contenu de [Variable 1]
 [Variable 2] = Contenu de [Variable 2]
 [Router] = Document
-[Nb de lignes] = 30`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Logiciel] = E-audit plan
-[Processus] = rapprochements bancaires
-[Etape précédente] = Plan d'action de couverture des risques
-[Etape de mission] = Hiearchisation des risques
-[Modele] : Point de controle, risque, évaluation risque, probabilité, impact, Plan d'action de couverture des risques
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
 [Nb de lignes] = 30`,
               },
             ],
@@ -8187,21 +7848,6 @@ Contenu de [Contexte de base]
 [Database] = workspace_02
 [Nb de lignes] = 30`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Logiciel] = E-audit plan
-[Processus] = rapprochements bancaires
-[Etape précédente] = Hiearchisation des risques
-[Etape de mission] = Priorisation des risques
-[Modele] : Point de controle, risque, évaluation risque, probabilité, impact, Plan d'action de couverture des risques
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 30`,
-              },
             ],
           },
           {
@@ -8261,21 +7907,6 @@ Contenu de [Contexte de base]
 [Router] = Database
 [User_id] = ohada
 [Database] = workspace_02
-[Nb de lignes] = 30`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Logiciel] = E-audit plan
-[Processus] = rapprochements bancaires
-[Etape précédente] = Priorisation des risques
-[Etape de mission] = Plan annuel d'audit interne
-[Modele] : Point de controle, risque, évaluation risque, probabilité, impact, Plan d'action de couverture des risques
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
 [Nb de lignes] = 30`,
               },
             ],
@@ -8350,21 +7981,6 @@ Contenu de [Contexte de base]
 [Variable 1] = Contenu de [Variable 1]
 [Variable 2] = Contenu de [Variable 2]
 [Router] = Document
-[Nb de lignes] = 50`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Cycle] = Tresorerie
-[Processus] = rapprochements bancaires
-[Etape précédente] = Prise de connaissance
-[Etape de mission] = Cartographie des processus
-[Modele] = Cycle, processus, sous processus, operations
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
 [Nb de lignes] = 50`,
               },
             ],
@@ -8450,20 +8066,6 @@ Contenu de [Contexte de base]
 [Router] = Document
 [Nb de lignes] = 50`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Processus] = rapprochements bancaires
-[Etape précédente] = Cartographie des processus
-[Etape de mission] = Question Identification des risques
-[Modele] = Processus, sous processus, Questionnaire Identification des risques, Dispositif de maitrise des risques attendus
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 50`,
-              },
             ],
           },
           {
@@ -8545,20 +8147,6 @@ Contenu de [Contexte de base]
 [Variable 1] = Contenu de [Variable 1]
 [Variable 2] = Contenu de [Variable 2]
 [Router] = Document
-[Nb de lignes] = 50`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Processus] = rapprochements bancaires
-[Etape précédente] = Question Identification des risques
-[Etape de mission] = Identification des risques
-[Modele] = sous processus, Point de controle, risque
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
 [Nb de lignes] = 50`,
               },
             ],
@@ -8644,20 +8232,6 @@ Contenu de [Contexte de base]
 [Router] = Document
 [Nb de lignes] = 50`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Processus] = rapprochements bancaires
-[Etape précédente] = Identification des risques
-[Etape de mission] = Evaluation des risques
-[Modele] = Point de controle, risque, évaluation risque, probabilité, impact
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 50`,
-              },
             ],
           },
           {
@@ -8741,20 +8315,6 @@ Contenu de [Contexte de base]
 [Router] = Document
 [Nb de lignes] = 50`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Processus] = rapprochements bancaires
-[Etape précédente] = Evaluation des risques
-[Etape de mission] = Plan d'action de couverture des risques
-[Modele] = Point de controle, risque, évaluation risque, probabilité, impact, Plan d'action de couverture des risques
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 50`,
-              },
             ],
           },
           {
@@ -8814,21 +8374,6 @@ Contenu de [Contexte de base]
 [Variable 1] = Contenu de [Variable 1]
 [Variable 2] = Contenu de [Variable 2]
 [Router] = Document
-[Nb de lignes] = 50`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Processus] = rapprochements bancaires
-[Etape précédente] = Cartographie des risques N-1
-[Etape de mission] = Cartographie des risques
-[Modele] = Point de controle, risque, évaluation risque, probabilité, impact, controle audit
-[Extension] = objectif de controle, document
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
 [Nb de lignes] = 50`,
               },
             ],
@@ -8917,18 +8462,6 @@ Contenu de [Contexte de base]
 [Router] = Database
 [User_id] = ohada
 [Database] = workspace_02`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Cartographie des risques
-[Processus] = inventaire de caisse
-[Risques critiques] = fraude
-[Objectif] = couvrir la fraude
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
               },
             ],
           },
@@ -9054,21 +8587,6 @@ Contenu de [Contexte de base]
 [Database] = workspace_02
 [Nb de lignes] = 50`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Etape de mission
-[Processus] = rapprochements bancaires
-[Etape précédente] = Cartographie des risques
-[Etape de mission] = Matrice de surveillance permanente
-[Modele] = Point de controle, risque, controle de premier niveau, controle de second niveau, document
-[Directives] = 
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 50`,
-              },
             ],
           },
         ],
@@ -9160,20 +8678,6 @@ Contenu de [Contexte de base]
 [Database] = workspace_02
 [Nb de lignes] = 15`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Couverture
-[Processus] = Sécurité trésorerie
-[Contrôle] = Verifier l exhaustivite des inventaires de caisse
-[Instruction] = Template
-[Modele de test] = no, compte, site, libelle, solde BG, Solde Pv inventaire
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto
-[Nb de lignes] = 15`,
-              },
             ],
           },
         ],
@@ -9260,19 +8764,6 @@ Contenu de [Contexte de base]
 [User_id] = ohada
 [Database] = workspace_02`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = /Frap
-[Processus] = Elaboration des rapprochement bancaires
-[Assertion] = validité, formalisation
-[Anomalie] = les rapprochements bancaire ne sont pas verifié par le DAF
-[Constat] = inexistence de rapprochement bancaires signés pour les mois de juin a decembre 2025
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
-              },
             ],
           },
           {
@@ -9354,20 +8845,6 @@ Contenu de [Contexte de base]
 [Router] = Database
 [User_id] = ohada
 [Database] = workspace_02`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = /Table synthese
-[Command Manuel] = Étape mission
-[Étape précédente] = Frap
-[Étape mission] = Synthèse des Frap
-[Modèle] = 
-[Pièces jointes] = Frap de la mission
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
               },
             ],
           },
@@ -9451,20 +8928,6 @@ Contenu de [Contexte de base]
 [User_id] = ohada
 [Database] = workspace_02`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = /Table rapport_provisoire
-[Command Manuel] = Étape mission
-[Étape précédente] = Synthèse des Frap
-[Étape mission] = Rapport provisoire
-[Modèle] = 
-[Pièces jointes] = Synthèse des Frap
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
-              },
             ],
           },
           {
@@ -9532,17 +8995,6 @@ Contenu de [Contexte de base]
 [Router] = Database
 [User_id] = ohada
 [Database] = workspace_02`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = Réunion de clôture
-[Processus] = 
-[Objectif] = 
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
               },
             ],
           },
@@ -9626,20 +9078,6 @@ Contenu de [Contexte de base]
 [User_id] = ohada
 [Database] = workspace_02`,
               },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = /Table rapport_final
-[Command Manuel] = Étape mission
-[Étape précédente] = Rapport provisoire
-[Étape mission] = Rapport final
-[Modèle] = 
-[Pièces jointes] = Rapport provisoire
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
-              },
             ],
           },
           {
@@ -9721,20 +9159,6 @@ Contenu de [Contexte de base]
 [Router] = Database
 [User_id] = ohada
 [Database] = workspace_02`,
-              },
-              {
-                id: 'modelisation-design',
-                label: 'Modelisation design',
-                command: `[Command] = /Table suivi_recos
-[Command Manuel] = Étape mission
-[Étape précédente] = Rapport final
-[Étape mission] = Suivi des recos
-[Modèle] = 
-[Pièces jointes] = Rapport final
-[Variable 1] = Contenu de [Variable 1]
-[Variable 2] = Contenu de [Variable 2]
-[Modelisation design] = Activate
-[Mode de [Modelisation design]] = Mode auto`,
               },
             ],
           },
@@ -11640,8 +11064,6 @@ const getModeIcon = (modeId: string) => {
       return <Settings className='w-4 h-4' />;
     case 'papier-travail':
       return <FileText className='w-4 h-4' />;
-    case 'modelisation-design':
-      return <Layers className='w-4 h-4' />;
     default:
       return null;
   }
@@ -11715,7 +11137,7 @@ const SubMenuPortal: React.FC<SubMenuPortalProps> = ({ etape, anchorRect, onMode
 // COMPOSANT PRINCIPAL
 // ============================================================
 
-const DemarrerMenu: React.FC<DemarrerMenuProps> = ({ onInsertCommand, disabled = false, softwareAccess, userRole = 'user' }) => {
+const DemarrerMenu: React.FC<DemarrerMenuProps> = ({ onInsertCommand, disabled = false }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [activeLogiciel, setActiveLogiciel] = useState<string | null>(null);
   const [activeEtape, setActiveEtape] = useState<EtapeItem | null>(null);
@@ -11769,13 +11191,12 @@ const DemarrerMenu: React.FC<DemarrerMenuProps> = ({ onInsertCommand, disabled =
   };
 
   const toggleMenu = useCallback(() => {
-    if (disabled) return;
     if (isOpen) {
       closeMenu();
     } else {
       setIsOpen(true);
     }
-  }, [disabled, isOpen]);
+  }, [isOpen]);
 
   const handleEtapeClick = (etape: EtapeItem, event: React.MouseEvent<HTMLButtonElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -11826,7 +11247,7 @@ const DemarrerMenu: React.FC<DemarrerMenuProps> = ({ onInsertCommand, disabled =
       const finalCommand = formatCommandWithBullets(finalRawCommand);
 
       try {
-        onInsertCommand(finalCommand, activeLogiciel || undefined);
+        onInsertCommand(finalCommand);
       } catch (error) {
         console.error('[DemarrerMenu] Error calling onInsertCommand:', error);
       }
@@ -11893,97 +11314,80 @@ const DemarrerMenu: React.FC<DemarrerMenuProps> = ({ onInsertCommand, disabled =
             </button>
           </div>
           <div className='py-1 max-h-[60vh] overflow-y-auto'>
-            {MENU_DATA.map((logiciel) => {
-              const accessInfo = softwareAccess?.[logiciel.id];
-              const isLocked = userRole !== 'admin' && Boolean(softwareAccess) && !accessInfo?.nodeUnlocked;
-              const lockReason = !accessInfo?.hasSubscription ? 'Aucun abonnement' : !accessInfo?.periodValid ? 'Expiré' : !accessInfo?.apiKeyConform ? 'Clé API requise' : 'Verrouillé';
+            {MENU_DATA.map((logiciel) => (
+              <div key={logiciel.id}>
+                <button
+                  className={`w-full flex items-center gap-3 px-4 py-3 text-left text-sm font-medium transition-colors border-b border-gray-100 dark:border-gray-700/50
+                    ${activeLogiciel === logiciel.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
+                  onClick={() => {
+                    setActiveLogiciel(activeLogiciel === logiciel.id ? null : logiciel.id);
+                    setActiveEtape(null);
+                    setActiveCycle(null);
+                    setActiveTest(null);
+                    setEtapeAnchorRect(null);
+                  }}
+                >
+                  <span className={`flex-shrink-0 ${activeLogiciel === logiciel.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-500 dark:text-gray-400'}`}>{logiciel.icon}</span>
+                  <span className='flex-1'>{logiciel.label}</span>
+                  <ChevronRight className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${activeLogiciel === logiciel.id ? 'rotate-90 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400'}`} />
+                </button>
 
-              return (
-                <div key={logiciel.id}>
-                  <button
-                    type='button'
-                    disabled={isLocked}
-                    title={isLocked ? `${logiciel.label} verrouillé (${lockReason})` : logiciel.label}
-                    className={`w-full flex items-center gap-3 px-4 py-3 text-left text-sm font-medium transition-colors border-b border-gray-100 dark:border-gray-700/50
-                      ${isLocked ? 'bg-gray-100/80 dark:bg-gray-800/40 text-gray-400 dark:text-gray-500 cursor-not-allowed opacity-65' : activeLogiciel === logiciel.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
-                    onClick={() => {
-                      if (isLocked) return;
-                      setActiveLogiciel(activeLogiciel === logiciel.id ? null : logiciel.id);
-                      setActiveEtape(null);
-                      setActiveCycle(null);
-                      setActiveTest(null);
-                      setEtapeAnchorRect(null);
-                    }}
-                  >
-                    <span className={`flex-shrink-0 ${isLocked ? 'text-gray-400 dark:text-gray-600' : activeLogiciel === logiciel.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-500 dark:text-gray-400'}`}>{logiciel.icon}</span>
-                    <span className='flex-1 truncate'>{logiciel.label}</span>
-                    {isLocked ? (
-                      <span className='inline-flex items-center gap-1 text-[11px] font-normal text-gray-400 dark:text-gray-500 shrink-0'>
-                        <Lock className='w-3.5 h-3.5' />
-                        <span>{lockReason}</span>
-                      </span>
-                    ) : (
-                      <ChevronRight className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${activeLogiciel === logiciel.id ? 'rotate-90 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400'}`} />
-                    )}
-                  </button>
+                {activeLogiciel === logiciel.id && (
+                  <div className='bg-gray-50 dark:bg-gray-900/50'>
+                    {logiciel.phases.map((phase) => (
+                      <div key={phase.id}>
+                        <div className='px-4 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-100 dark:bg-gray-800/50'>{phase.label}</div>
 
-                  {!isLocked && activeLogiciel === logiciel.id && (
-                    <div className='bg-gray-50 dark:bg-gray-900/50'>
-                      {logiciel.phases.map((phase) => (
-                        <div key={phase.id}>
-                          <div className='px-4 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-100 dark:bg-gray-800/50'>{phase.label}</div>
-
-                          {phase.etapes &&
-                            phase.etapes.map((etape) => (
+                        {phase.etapes &&
+                          phase.etapes.map((etape) => (
+                            <button
+                              key={etape.id}
+                              className={`w-full flex items-center gap-3 px-4 py-2.5 pl-6 text-left text-sm transition-colors
+                              ${activeEtape?.id === etape.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                              onClick={(e) => handleEtapeClick(etape, e)}
+                            >
+                              <span className={`flex-shrink-0 ${activeEtape?.id === etape.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400 dark:text-gray-500'}`}>{etape.icon}</span>
+                              <span className='flex-1'>{etape.label}</span>
+                              <ChevronRight className={`w-4 h-4 flex-shrink-0 text-gray-400 ${activeEtape?.id === etape.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : ''}`} />
+                            </button>
+                          ))}
+                        {phase.cycles &&
+                          phase.cycles.map((cycle) => (
+                            <div key={cycle.id}>
                               <button
-                                key={etape.id}
                                 className={`w-full flex items-center gap-3 px-4 py-2.5 pl-6 text-left text-sm transition-colors
-                                ${activeEtape?.id === etape.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
-                                onClick={(e) => handleEtapeClick(etape, e)}
+                                ${activeCycle?.id === cycle.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                                onClick={() => handleCycleClick(cycle)}
                               >
-                                <span className={`flex-shrink-0 ${activeEtape?.id === etape.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400 dark:text-gray-500'}`}>{etape.icon}</span>
-                                <span className='flex-1'>{etape.label}</span>
-                                <ChevronRight className={`w-4 h-4 flex-shrink-0 text-gray-400 ${activeEtape?.id === etape.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : ''}`} />
+                                <span className={`flex-shrink-0 ${activeCycle?.id === cycle.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400 dark:text-gray-500'}`}>{cycle.icon}</span>
+                                <span className='flex-1'>{cycle.label}</span>
+                                <ChevronRight className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${activeCycle?.id === cycle.id ? 'rotate-90 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400'}`} />
                               </button>
-                            ))}
-                          {phase.cycles &&
-                            phase.cycles.map((cycle) => (
-                              <div key={cycle.id}>
-                                <button
-                                  className={`w-full flex items-center gap-3 px-4 py-2.5 pl-6 text-left text-sm transition-colors
-                                  ${activeCycle?.id === cycle.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
-                                  onClick={() => handleCycleClick(cycle)}
-                                >
-                                  <span className={`flex-shrink-0 ${activeCycle?.id === cycle.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400 dark:text-gray-500'}`}>{cycle.icon}</span>
-                                  <span className='flex-1'>{cycle.label}</span>
-                                  <ChevronRight className={`w-4 h-4 flex-shrink-0 transition-transform duration-200 ${activeCycle?.id === cycle.id ? 'rotate-90 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-400'}`} />
-                                </button>
 
-                                {activeCycle?.id === cycle.id && (
-                                  <div className='bg-gray-100 dark:bg-gray-800/30'>
-                                    {cycle.tests.map((test) => (
-                                      <button
-                                        key={test.id}
-                                        className={`w-full flex items-center gap-3 px-4 py-2 pl-12 text-left text-sm transition-colors
-                                        ${activeTest?.id === test.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}
-                                        onClick={(e) => handleTestClick(test, e)}
-                                      >
-                                        <span className='text-xs font-mono text-gray-500 dark:text-gray-400 min-w-[3rem]'>{test.reference}</span>
-                                        <span className='flex-1'>{test.label}</span>
-                                        <ChevronRight className={`w-4 h-4 flex-shrink-0 text-gray-400 ${activeTest?.id === test.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : ''}`} />
-                                      </button>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            ))}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                              {activeCycle?.id === cycle.id && (
+                                <div className='bg-gray-100 dark:bg-gray-800/30'>
+                                  {cycle.tests.map((test) => (
+                                    <button
+                                      key={test.id}
+                                      className={`w-full flex items-center gap-3 px-4 py-2 pl-12 text-left text-sm transition-colors
+                                      ${activeTest?.id === test.id ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff6b5b]' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}
+                                      onClick={(e) => handleTestClick(test, e)}
+                                    >
+                                      <span className='text-xs font-mono text-gray-500 dark:text-gray-400 min-w-[3rem]'>{test.reference}</span>
+                                      <span className='flex-1'>{test.label}</span>
+                                      <ChevronRight className={`w-4 h-4 flex-shrink-0 text-gray-400 ${activeTest?.id === test.id ? 'text-[#6b1102] dark:text-[#ff6b5b]' : ''}`} />
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}

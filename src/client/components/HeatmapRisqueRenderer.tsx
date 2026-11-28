@@ -1,95 +1,146 @@
-import React from 'react';
-import { AlertTriangle } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
 
 interface HeatmapRisqueRendererProps {
-  data: unknown[];
+  data: unknown;
   isDark?: boolean;
 }
 
-function getRiskBadgeClass(value: string): string {
-  const lower = value.toLowerCase();
-  if (lower.includes('critique') || lower.includes('élevé') || lower.includes('eleve') || lower.includes('fort') || lower.includes('rouge') || lower.includes('high')) {
-    return 'bg-red-100 text-red-800 border-red-300 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800';
-  }
-  if (lower.includes('moyen') || lower.includes('modéré') || lower.includes('modere') || lower.includes('orange') || lower.includes('jaune') || lower.includes('medium')) {
-    return 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800';
-  }
-  if (lower.includes('faible') || lower.includes('bas') || lower.includes('vert') || lower.includes('low')) {
-    return 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800';
-  }
-  return 'bg-gray-100 text-gray-700 border-gray-300 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700';
-}
+const HeatmapRisqueRenderer: React.FC<HeatmapRisqueRendererProps> = ({ data, isDark = false }) => {
+  const [openSection, setOpenSection] = useState<'matrix' | 'table' | 'all'>('all');
 
-const HeatmapRisqueRenderer: React.FC<HeatmapRisqueRendererProps> = ({ data }) => {
-  const firstItem = Array.isArray(data) && data.length > 0 && data[0] && typeof data[0] === 'object' ? (data[0] as Record<string, unknown>) : null;
-  const dataObj = firstItem?.data && typeof firstItem.data === 'object' && !Array.isArray(firstItem.data) ? (firstItem.data as Record<string, unknown>) : null;
+  const parsed = useMemo(() => {
+    const arr = Array.isArray(data) ? data : [data];
+    const first = arr[0] as Record<string, unknown> | undefined;
+    const dataObj = (first?.data && typeof first.data === 'object' ? first.data : first) as Record<string, unknown> | undefined;
+    if (!dataObj) return { header: null as Record<string, unknown> | null, risks: [] as Record<string, unknown>[] };
 
-  const cartographieKey = dataObj ? Object.keys(dataObj).find((k) => k.toLowerCase().includes('etape') && k.toLowerCase().includes('cartographie')) : undefined;
-  const tables = cartographieKey && dataObj && Array.isArray(dataObj[cartographieKey]) ? (dataObj[cartographieKey] as unknown[]) : [];
+    const cartoKey = Object.keys(dataObj).find((k) => k.toLowerCase().includes('etape') && k.toLowerCase().includes('cartographie')) || Object.keys(dataObj)[0];
+    const tables = Array.isArray(dataObj[cartoKey]) ? (dataObj[cartoKey] as Record<string, unknown>[]) : [];
+    let header: Record<string, unknown> | null = null;
+    let risks: Record<string, unknown>[] = [];
 
-  const table1Wrapper = tables[0] && typeof tables[0] === 'object' ? (tables[0] as Record<string, unknown>) : null;
-  const table1Key = table1Wrapper ? Object.keys(table1Wrapper)[0] : undefined;
-  const headerInfo = table1Key && table1Wrapper?.[table1Key] && typeof table1Wrapper[table1Key] === 'object' && !Array.isArray(table1Wrapper[table1Key]) ? (table1Wrapper[table1Key] as Record<string, unknown>) : null;
+    for (const t of tables) {
+      if (!t || typeof t !== 'object') continue;
+      const firstKey = Object.keys(t)[0];
+      if (!firstKey) continue;
+      const val = t[firstKey];
+      if (Array.isArray(val)) {
+        risks = val as Record<string, unknown>[];
+      } else if (val && typeof val === 'object') {
+        header = val as Record<string, unknown>;
+      }
+    }
 
-  const table2Wrapper = tables[1] && typeof tables[1] === 'object' ? (tables[1] as Record<string, unknown>) : null;
-  const table2Key = table2Wrapper ? Object.keys(table2Wrapper)[0] : undefined;
-  const riskRows = table2Key && Array.isArray(table2Wrapper?.[table2Key]) ? (table2Wrapper[table2Key] as Array<Record<string, unknown>>) : [];
+    return { header, risks };
+  }, [data]);
 
-  const columns = riskRows.length > 0 ? Object.keys(riskRows[0]) : [];
+  const getBadgeClass = (val: string) => {
+    const low = val.toLowerCase();
+    if (low.includes('critique') || low.includes('élevé') || low.includes('eleve') || low.includes('fort')) {
+      return 'bg-red-600 text-white';
+    }
+    if (low.includes('moyen') || low.includes('modér') || low.includes('moder')) {
+      return 'bg-yellow-400 text-gray-900';
+    }
+    if (low.includes('faible') || low.includes('mineur')) {
+      return 'bg-green-600 text-white';
+    }
+    return isDark ? 'bg-gray-700 text-gray-200' : 'bg-gray-100 text-gray-800';
+  };
+
+  const columns = parsed.risks.length > 0 ? Object.keys(parsed.risks[0]) : [];
 
   return (
-    <div className='my-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-sm overflow-hidden'>
-      <div className='flex items-center justify-between gap-2 px-4 py-3 bg-gradient-to-r from-[#6b1102] to-[#9b1b06] text-white'>
-        <div className='flex items-center gap-2'>
-          <AlertTriangle className='w-4 h-4' />
-          <span className='font-semibold text-sm'>{cartographieKey || 'Cartographie & Heatmap des Risques'}</span>
-        </div>
-        <span className='text-xs px-2 py-0.5 rounded bg-white/15 font-medium'>{riskRows.length} risques</span>
-      </div>
-
-      {headerInfo && (
-        <div className='grid grid-cols-1 sm:grid-cols-2 gap-2 px-4 py-3 bg-gray-50 dark:bg-gray-800/60 border-b border-gray-200 dark:border-gray-700 text-xs'>
-          {Object.entries(headerInfo).map(([k, v]) => (
-            <div key={k} className='flex flex-col'>
-              <span className='text-gray-500 dark:text-gray-400 font-medium uppercase tracking-wider text-[10px]'>{k}</span>
-              <span className='text-gray-900 dark:text-gray-100 font-medium'>{String(v ?? '-')}</span>
-            </div>
-          ))}
+    <div className='my-3 space-y-4'>
+      {parsed.header && (
+        <div className='overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700'>
+          <table className='min-w-full'>
+            <thead>
+              <tr>
+                <th>Rubrique</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(parsed.header).map(([k, v]) => (
+                <tr key={k}>
+                  <td className='font-semibold'>{k}</td>
+                  <td>{String(v ?? '-')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
-      {riskRows.length > 0 ? (
-        <div className='overflow-x-auto p-3 eaudit-scroll'>
-          <table className='min-w-full border border-gray-200 dark:border-gray-700 rounded-lg text-xs'>
+      <div className='flex gap-2 flex-wrap'>
+        <button type='button' onClick={() => setOpenSection('all')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${openSection === 'all' ? 'bg-[#6b1102] text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'}`}>
+          Vue complète ({parsed.risks.length} risques)
+        </button>
+        <button type='button' onClick={() => setOpenSection('matrix')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${openSection === 'matrix' ? 'bg-[#6b1102] text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'}`}>
+          Matrice Heatmap
+        </button>
+        <button type='button' onClick={() => setOpenSection('table')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${openSection === 'table' ? 'bg-[#6b1102] text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'}`}>
+          Tableau détaillé
+        </button>
+      </div>
+
+      {(openSection === 'all' || openSection === 'matrix') && parsed.risks.length > 0 && (
+        <div className='p-4 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900'>
+          <div className='text-sm font-bold text-[#6b1102] dark:text-[#ff6b5b] mb-3'>Cartographie synthétique des risques</div>
+          <div className='grid grid-cols-1 sm:grid-cols-3 gap-3'>
+            {[
+              { label: 'Risques Critiques / Élevés', color: 'border-red-500 bg-red-50 dark:bg-red-950/30', match: (s: string) => /critique|élev|elev|fort/i.test(s) },
+              { label: 'Risques Moyens / Modérés', color: 'border-yellow-500 bg-yellow-50 dark:bg-yellow-950/30', match: (s: string) => /moyen|modér|moder/i.test(s) },
+              { label: 'Risques Faibles', color: 'border-green-500 bg-green-50 dark:bg-green-950/30', match: (s: string) => /faible|mineur/i.test(s) },
+            ].map((bucket) => {
+              const items = parsed.risks.filter((r) => {
+                const crit = String(r['Criticité nette'] ?? r['Criticité brute'] ?? r['Criticité'] ?? r['Priorité'] ?? '');
+                return bucket.match(crit);
+              });
+              return (
+                <div key={bucket.label} className={`p-3 rounded-lg border-l-4 ${bucket.color}`}>
+                  <div className='text-xs font-bold uppercase tracking-wide text-gray-700 dark:text-gray-200 mb-2'>
+                    {bucket.label} ({items.length})
+                  </div>
+                  <ul className='space-y-1 text-xs text-gray-700 dark:text-gray-300'>
+                    {items.slice(0, 6).map((item, idx) => (
+                      <li key={idx} className='truncate'>
+                        • {String(item['Risque identifié'] || item['Risque'] || item['Tâche clé'] || item['Processus'] || `Risque ${idx + 1}`)}
+                      </li>
+                    ))}
+                    {items.length === 0 && <li className='italic text-gray-400'>Aucun</li>}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {(openSection === 'all' || openSection === 'table') && parsed.risks.length > 0 && (
+        <div className='overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700'>
+          <table className='min-w-full'>
             <thead>
-              <tr className='bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200'>
+              <tr>
                 {columns.map((col) => (
-                  <th key={col} className='px-3 py-2 text-left font-semibold border-b border-gray-200 dark:border-gray-700 whitespace-nowrap'>
-                    {col.charAt(0).toUpperCase() + col.slice(1).replace(/_/g, ' ')}
-                  </th>
+                  <th key={col}>{col}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {riskRows.map((row, idx) => (
-                <tr key={idx} className='border-b border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/40'>
+              {parsed.risks.map((row, rIdx) => (
+                <tr key={rIdx}>
                   {columns.map((col) => {
-                    const rawVal = row[col] === null || row[col] === undefined ? '-' : String(row[col]);
-                    const lowerCol = col.toLowerCase();
-                    const isBadgeCol = lowerCol.includes('critic') || lowerCol.includes('niveau') || lowerCol.includes('grav') || lowerCol.includes('probab') || lowerCol.includes('risque_net') || lowerCol.includes('evaluation');
-                    return (
-                      <td key={col} className='px-3 py-2 text-gray-800 dark:text-gray-200 align-top'>
-                        {isBadgeCol && rawVal !== '-' ? <span className={`inline-block px-2 py-0.5 rounded border text-[11px] font-semibold ${getRiskBadgeClass(rawVal)}`}>{rawVal}</span> : rawVal}
-                      </td>
-                    );
+                    const val = String(row[col] ?? '-');
+                    const isRiskCol = /critic|probab|impact|priorit/i.test(col);
+                    return <td key={col}>{isRiskCol ? <span className={`inline-block px-2 py-0.5 rounded text-xs font-semibold ${getBadgeClass(val)}`}>{val}</span> : val}</td>;
                   })}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      ) : (
-        <div className='p-4 text-xs text-gray-500 dark:text-gray-400'>Aucune donnée de risque disponible.</div>
       )}
     </div>
   );

@@ -1,63 +1,41 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Plus, Search, Trash2, LogOut, Moon, Sun, PanelLeftClose, PanelLeftOpen, Send, Copy, Check, ArrowUp, ArrowDown, User as UserIcon, Loader2, Sparkles, GitBranch, KeyRound, Shield, Lock, AlertTriangle } from 'lucide-react';
-import { apiFetch, clearAuthToken, getAdminToken, setAdminToken } from './api';
-import type { Conversation, Message, User, WorkflowType, ConsoEntry, SaasSoftwareInfo } from './types';
-import AuthPage from './components/AuthPage';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Copy, KeyRound, LogOut, Menu, Moon, Paperclip, Plus, Search, Send, Shield, Sun, Trash2, User as UserIcon, X } from 'lucide-react';
+import * as XLSX from 'xlsx-republish';
+import { authApi, chatApi } from './api';
+import type { ClientUser, StoredConversation, StoredMessage, WorkflowType } from './types';
+import { initializeScreenMode } from './utils/screenManager';
+import { findMessageContainer, getMessageIdFromContainer, persistMessageTablesToServer } from './utils/tablePersistence';
+import LoginView from './components/LoginView';
 import DemarrerMenu from './components/DemarrerMenu';
-import MarkdownMessage from './components/MarkdownMessage';
-import ApiKeyClientModal from './components/ApiKeyClientModal';
-import AdminDashboard from './components/AdminDashboard';
-import AdminPasswordModal from './components/AdminPasswordModal';
 import ScreenSelector from './components/ScreenSelector';
-import { debouncedAdjust, getCurrentScreenMode } from './utils/screenManager';
+import MessageRenderer from './components/MessageRenderer';
+import ApiKeysModal from './components/ApiKeysModal';
+import AdminPortal from './components/AdminPortal';
 
-function formatShortDate(ts: number): string {
-  try {
-    return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(new Date(ts));
-  } catch {
-    return '';
+declare global {
+  interface Window {
+    XLSX?: typeof XLSX;
+    claraverseSyncAPI?: {
+      getCurrentSessionId: () => string;
+      getSavedConsolidation: (table: HTMLTableElement) => { fullContent?: string; simpleContent?: string } | null;
+      saveConsolidation: (table: HTMLTableElement, payload: { fullContent?: string; simpleContent?: string }) => void;
+      forceSaveTable: (table: Element) => void;
+      notifyTableUpdate?: (tableId: string, table: Element, source?: string) => void;
+      saveAllTables: () => void;
+    };
   }
 }
 
-function formatTime(ts: number): string {
-  try {
-    return new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
-  } catch {
-    return '';
-  }
-}
-
-function getTableSignature(table: HTMLTableElement): string {
-  const existingId = table.getAttribute('data-table-id');
-  if (existingId) return existingId;
-  const headers = Array.from(table.querySelectorAll('th'))
-    .map((th) => (th.textContent || '').trim())
-    .join('|');
-  const idx = table.getAttribute('data-table-index') || '0';
-  return `${idx}:${headers.slice(0, 80)}`;
-}
-
-function mergeUniqueMessages(existing: Message[], incoming: Message[]): Message[] {
-  const byId = new Map<string, Message>();
-  for (const m of existing) {
-    byId.set(m.id, m);
-  }
-  for (const m of incoming) {
-    byId.set(m.id, m);
-  }
-  return Array.from(byId.values()).sort((a, b) => a.createdAt - b.createdAt);
-}
-
-function appendUniqueMessage(prev: Message[], msg: Message): Message[] {
-  if (prev.some((m) => m.id === msg.id)) {
-    return prev.map((m) => (m.id === msg.id ? msg : m));
-  }
-  return [...prev, msg];
+interface AttachmentPayload {
+  name: string;
+  content: unknown;
 }
 
 const App: React.FC = () => {
-  const [user, setUser] = useState<User | null>(null);
-  const [authChecking, setAuthChecking] = useState(true);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [user, setUser] = useState<ClientUser | null>(null);
+  const [view, setView] = useState<'chat' | 'admin'>('chat');
+
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
       return localStorage.getItem('eaudit_theme') === 'dark';
@@ -65,33 +43,25 @@ const App: React.FC = () => {
       return false;
     }
   });
-
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
+
+  const [workflowType, setWorkflowType] = useState<WorkflowType>('n8n');
+  const [conversations, setConversations] = useState<StoredConversation[]>([]);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [newWorkflowType, setNewWorkflowType] = useState<WorkflowType>('n8n');
 
-  const [inputText, setInputText] = useState('');
-  const [selectedSoftwareId, setSelectedSoftwareId] = useState<string | undefined>(undefined);
+  const [inputValue, setInputValue] = useState('');
+  const [attachments, setAttachments] = useState<AttachmentPayload[]>([]);
   const [sending, setSending] = useState(false);
-  const [loadingConv, setLoadingConv] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
-  const [softwares, setSoftwares] = useState<SaasSoftwareInfo[]>([]);
-  const [activeView, setActiveView] = useState<'chat' | 'admin'>('chat');
-  const [apiKeysModalOpen, setApiKeysModalOpen] = useState(false);
-  const [adminPasswordModalOpen, setAdminPasswordModalOpen] = useState(false);
+  const [apiKeysOpen, setApiKeysOpen] = useState(false);
 
-  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const activeConversationIdRef = useRef<string | null>(activeConversationId);
+  const pollTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    activeConversationIdRef.current = activeConversationId;
-  }, [activeConversationId]);
-
+  // Sync dark mode class on <html>
   useEffect(() => {
     const root = document.documentElement;
     if (isDark) {
@@ -102,662 +72,678 @@ const App: React.FC = () => {
     try {
       localStorage.setItem('eaudit_theme', isDark ? 'dark' : 'light');
     } catch {
-      // Ignore storage error
+      // ignore
     }
   }, [isDark]);
 
-  // Check current session
+  // Initialize widescreen manager once
   useEffect(() => {
-    let mounted = true;
-    const checkAuth = async () => {
-      try {
-        const { ok, data } = await apiFetch<{ success: boolean; user?: User }>('/api/auth/user');
-        if (mounted && ok && data.success && data.user) {
-          setUser(data.user);
+    initializeScreenMode();
+  }, []);
+
+  // Load current user on startup
+  useEffect(() => {
+    void authApi
+      .me()
+      .then((res) => {
+        if (res.success && res.user) {
+          setUser(res.user);
         }
-      } finally {
-        if (mounted) setAuthChecking(false);
-      }
-    };
-    void checkAuth();
-    return () => {
-      mounted = false;
-    };
+      })
+      .catch(() => undefined)
+      .finally(() => setAuthChecked(true));
   }, []);
 
-  const loadConversations = useCallback(async (selectFirstIfNone = true) => {
-    const { ok, data } = await apiFetch<{ success: boolean; conversations?: Conversation[] }>('/api/conversations');
-    if (ok && data.success && Array.isArray(data.conversations)) {
-      setConversations(data.conversations);
-      if (selectFirstIfNone && data.conversations.length > 0) {
-        setActiveConversationId((prev) => prev || data.conversations![0].id);
+  const loadConversations = useCallback(async () => {
+    try {
+      const res = await chatApi.listConversations();
+      setConversations(res.conversations || []);
+      if (!activeConvId && res.conversations.length > 0) {
+        setActiveConvId(res.conversations[0].id);
       }
+    } catch (err) {
+      console.error('[E-audit] Failed to load conversations:', err);
     }
-  }, []);
-
-  const refreshClientSubscriptions = useCallback(async () => {
-    const { ok, data } = await apiFetch<{ success: boolean; softwares?: SaasSoftwareInfo[]; user?: User }>('/api/client/subscriptions');
-    if (ok && data.success) {
-      if (Array.isArray(data.softwares)) {
-        setSoftwares(data.softwares);
-      }
-      if (data.user) {
-        setUser(data.user);
-      }
-    }
-  }, []);
-
-  const userId = user?.id ?? null;
+  }, [activeConvId]);
 
   useEffect(() => {
-    if (userId) {
-      void loadConversations(true);
-      void refreshClientSubscriptions();
+    if (user) {
+      void loadConversations();
     } else {
       setConversations([]);
-      setActiveConversationId(null);
+      setActiveConvId(null);
       setMessages([]);
-      setSoftwares([]);
-      setActiveView('chat');
-      setApiKeysModalOpen(false);
-      setSelectedSoftwareId(undefined);
     }
-  }, [userId, loadConversations, refreshClientSubscriptions]);
+  }, [user, loadConversations]);
 
-  const loadConversationMessages = useCallback(async (convId: string) => {
-    setLoadingConv(true);
-    try {
-      const { ok, data } = await apiFetch<{ success: boolean; conversation?: Conversation; messages?: Message[] }>(`/api/conversations/${convId}`);
-      if (ok && data.success && activeConversationIdRef.current === convId) {
-        const loaded = Array.isArray(data.messages) ? data.messages : [];
-        setMessages((prev) =>
-          mergeUniqueMessages(
-            prev.filter((m) => m.conversationId === convId),
-            loaded
-          )
-        );
-      }
-    } finally {
-      if (activeConversationIdRef.current === convId) {
-        setLoadingConv(false);
-      }
-    }
-  }, []);
-
+  // Load messages when active conversation changes
   useEffect(() => {
-    if (activeConversationId) {
-      void loadConversationMessages(activeConversationId);
-    } else {
+    if (!user || !activeConvId) {
       setMessages([]);
+      return;
     }
-  }, [activeConversationId, loadConversationMessages]);
+    let cancelled = false;
+    chatApi
+      .getConversation(activeConvId)
+      .then((res) => {
+        if (!cancelled) {
+          setMessages(res.messages || []);
+          setWorkflowType(res.conversation.type);
+          window.setTimeout(() => {
+            window.dispatchEvent(new Event('claraverse:sync:ready'));
+          }, 120);
+        }
+      })
+      .catch((err) => console.error('[E-audit] Failed to load conversation:', err));
 
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeConvId]);
+
+  // Scroll to bottom when messages update
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, sending]);
 
+  // Cleanup polling timer on unmount
   useEffect(() => {
-    const mode = getCurrentScreenMode();
-    if (mode === 'normal' || activeView !== 'chat') return;
-    const timer = setTimeout(() => {
-      debouncedAdjust();
-    }, 220);
-    return () => clearTimeout(timer);
-  }, [sidebarOpen, activeView, activeConversationId, messages.length]);
+    return () => {
+      if (pollTimerRef.current) {
+        window.clearInterval(pollTimerRef.current);
+      }
+    };
+  }, []);
 
-  // Expose claraverseSyncAPI bridge for public/scripts/conso.js
+  // Keep fresh refs for async table persistence callbacks
+  const activeConvIdRef = useRef<string | null>(activeConvId);
+  const messagesRef = useRef<StoredMessage[]>(messages);
+  const pendingSaveTimersRef = useRef<Map<string, number>>(new Map());
+  const pendingSaveTargetsRef = useRef<Map<string, Element>>(new Map());
+
   useEffect(() => {
+    activeConvIdRef.current = activeConvId;
+  }, [activeConvId]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  const applyLocalSyncedMessageContent = useCallback((messageId: string, newContent: string) => {
+    const syncedAt = Date.now();
+    messagesRef.current = messagesRef.current.map((m) => (m.id === messageId ? { ...m, content: newContent, metadata: { ...m.metadata, _domSyncedAt: syncedAt } } : m));
+    setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, content: newContent, metadata: { ...m.metadata, _domSyncedAt: syncedAt } } : m)));
+  }, []);
+
+  const persistTargetElement = useCallback(
+    (targetEl: Element, keepalive = false) => {
+      void persistMessageTablesToServer(targetEl, {
+        conversationId: activeConvIdRef.current,
+        messages: messagesRef.current,
+        onLocalUpdated: applyLocalSyncedMessageContent,
+        keepalive,
+      })
+        .then((saved) => {
+          if (saved) {
+            document.dispatchEvent(new CustomEvent('claraverse:save:complete', { detail: { timestamp: Date.now() } }));
+          }
+        })
+        .catch((err) => console.warn('[TablePersistence] Save error:', err));
+    },
+    [applyLocalSyncedMessageContent]
+  );
+
+  const scheduleTargetPersist = useCallback(
+    (targetEl: Element) => {
+      const container = findMessageContainer(targetEl);
+      const messageId = getMessageIdFromContainer(container);
+      if (!container || !messageId) return;
+
+      pendingSaveTargetsRef.current.set(messageId, container);
+      const existingTimer = pendingSaveTimersRef.current.get(messageId);
+      if (existingTimer) {
+        window.clearTimeout(existingTimer);
+      }
+      const timer = window.setTimeout(() => {
+        pendingSaveTimersRef.current.delete(messageId);
+        pendingSaveTargetsRef.current.delete(messageId);
+        persistTargetElement(container, false);
+      }, 120);
+      pendingSaveTimersRef.current.set(messageId, timer);
+    },
+    [persistTargetElement]
+  );
+
+  const handleSaveTableChangesByMessageId = useCallback(
+    (messageId: string) => {
+      const container = document.querySelector(`[data-eaudit-message-id="${messageId}"], [data-message-id="${messageId}"]`);
+      if (container) {
+        scheduleTargetPersist(container);
+      }
+    },
+    [scheduleTargetPersist]
+  );
+
+  // Expose XLSX globally & flush pending table saves on page unload
+  useEffect(() => {
+    window.XLSX = XLSX;
+    const timers = pendingSaveTimersRef.current;
+    const targets = pendingSaveTargetsRef.current;
+
+    const flushPendingSaves = () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
+      targets.forEach((el) => {
+        persistTargetElement(el, true);
+      });
+      targets.clear();
+    };
+
+    window.addEventListener('beforeunload', flushPendingSaves);
+    return () => {
+      window.removeEventListener('beforeunload', flushPendingSaves);
+      flushPendingSaves();
+    };
+  }, [persistTargetElement]);
+
+  // Bridge for /public/scripts/menu.js and /public/scripts/conso.js
+  useEffect(() => {
+    const resolveMessageAndTableId = (table: HTMLTableElement): { messageId: string; tableKey: string } | null => {
+      const msgEl = findMessageContainer(table);
+      const messageId = getMessageIdFromContainer(msgEl);
+      if (!messageId) return null;
+      const tableKey = table.dataset.sourceTableId || table.dataset.tableId || table.dataset.forTable || 'default_table';
+      return { messageId, tableKey };
+    };
+
     window.claraverseSyncAPI = {
-      getCurrentSessionId: () => activeConversationId || 'default_session',
-      getSavedConsolidation: (table: HTMLTableElement): ConsoEntry | null => {
-        const msgId = table.getAttribute('data-message-id');
-        const sig = getTableSignature(table);
-        const msg = msgId ? messages.find((m) => m.id === msgId) : [...messages].reverse().find((m) => m.role === 'assistant');
-        const consoData = msg?.metadata?.consoData;
-        if (!consoData) return null;
-        return consoData[sig] || Object.values(consoData)[0] || null;
+      getCurrentSessionId: () => activeConvIdRef.current || 'default_session',
+      getSavedConsolidation: (table: HTMLTableElement) => {
+        const info = resolveMessageAndTableId(table);
+        if (!info) return null;
+        const msg = messagesRef.current.find((m) => m.id === info.messageId);
+        const consoMap = msg?.metadata?.consoData;
+        if (!consoMap) return null;
+        return consoMap[info.tableKey] || Object.values(consoMap)[0] || null;
       },
       saveConsolidation: (table: HTMLTableElement, payload: { fullContent?: string; simpleContent?: string }) => {
-        if (!activeConversationId) return;
-        const msgId = table.getAttribute('data-message-id') || [...messages].reverse().find((m) => m.role === 'assistant')?.id;
-        if (!msgId) return;
-        const sig = getTableSignature(table);
-        void apiFetch(`/api/conversations/${activeConversationId}/messages/${msgId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
+        const convId = activeConvIdRef.current;
+        if (!convId) return;
+        const info = resolveMessageAndTableId(table);
+        if (!info) return;
+        void chatApi
+          .patchMessage(convId, info.messageId, {
             metadataPatch: {
               consoData: {
-                [sig]: {
+                [info.tableKey]: {
                   fullContent: payload.fullContent,
                   simpleContent: payload.simpleContent,
                   updatedAt: Date.now(),
                 },
               },
             },
-          }),
-        });
+          })
+          .catch((err) => console.warn('[claraverseSyncAPI] saveConsolidation error:', err));
       },
-      forceSaveTable: () => {
-        // Table edits and consolidation are persisted via PATCH /api/conversations/:id/messages/:messageId
+      forceSaveTable: (target: Element) => {
+        if (!target) return;
+        scheduleTargetPersist(target);
+      },
+      notifyTableUpdate: (_tableId: string, table: Element) => {
+        if (!table) return;
+        scheduleTargetPersist(table);
       },
       saveAllTables: () => {
-        // Handled via message metadata patch
+        document.querySelectorAll('[data-eaudit-message-id], [data-message-id]').forEach((container) => {
+          persistTargetElement(container, false);
+        });
       },
     };
-    return () => {
-      delete window.claraverseSyncAPI;
-    };
-  }, [activeConversationId, messages]);
+  }, [persistTargetElement, scheduleTargetPersist]);
 
-  const handleLogout = async () => {
-    await apiFetch('/api/auth/logout', { method: 'POST' });
-    clearAuthToken();
-    setUser(null);
-  };
-
-  const handleCreateConversation = async (typeOverride?: WorkflowType): Promise<Conversation | null> => {
-    const wfType = typeOverride ?? newWorkflowType;
-    const { ok, data } = await apiFetch<{ success: boolean; conversation?: Conversation }>('/api/conversations', {
-      method: 'POST',
-      body: JSON.stringify({ name: 'Nouvelle mission E-audit', type: wfType }),
-    });
-    if (ok && data.success && data.conversation) {
-      const created = data.conversation;
-      setConversations((prev) => (prev.some((c) => c.id === created.id) ? prev : [created, ...prev]));
-      activeConversationIdRef.current = created.id;
-      setActiveConversationId(created.id);
+  const handleNewMission = async () => {
+    if (!user) return;
+    try {
+      const res = await chatApi.createConversation({
+        name: 'Nouvelle mission E-audit',
+        type: workflowType,
+      });
+      setConversations((prev) => [res.conversation, ...prev]);
+      setActiveConvId(res.conversation.id);
       setMessages([]);
-      return created;
+      setView('chat');
+    } catch (err) {
+      console.error('[E-audit] Create conversation failed:', err);
     }
-    return null;
   };
 
-  const handleDeleteConversation = async (e: React.MouseEvent, convId: string) => {
+  const handleDeleteConversation = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const { ok } = await apiFetch(`/api/conversations/${convId}`, { method: 'DELETE' });
-    if (ok) {
+    try {
+      await chatApi.deleteConversation(id);
       setConversations((prev) => {
-        const next = prev.filter((c) => c.id !== convId);
-        if (activeConversationId === convId) {
-          setActiveConversationId(next[0]?.id ?? null);
+        const next = prev.filter((c) => c.id !== id);
+        if (activeConvId === id) {
+          setActiveConvId(next[0]?.id || null);
         }
         return next;
       });
+    } catch (err) {
+      console.error('[E-audit] Delete conversation failed:', err);
     }
   };
 
-  const pollJobCompletion = async (convId: string, jobId: string): Promise<void> => {
-    const maxAttempts = 160; // up to ~5 min 20s
-    for (let i = 0; i < maxAttempts; i++) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const { ok, data } = await apiFetch<{
-        success: boolean;
-        status: 'pending' | 'completed';
-        assistantMessage?: Message;
-        conversation?: Conversation;
-      }>(`/api/conversations/${convId}/jobs/${jobId}`);
-
-      if (!ok || !data.success) break;
-      if (data.status === 'completed') {
-        if (data.assistantMessage) {
-          setMessages((prev) => appendUniqueMessage(prev, data.assistantMessage!));
-        }
-        if (data.conversation) {
-          setConversations((prev) => prev.map((c) => (c.id === data.conversation!.id ? data.conversation! : c)));
-        }
-        return;
-      }
-    }
-  };
-
-  const handleSendMessage = async () => {
-    const trimmed = inputText.trim();
-    const isInputBlockedNow = user && user.role !== 'admin' && (user.status === 'bloque' || user.status === 'suspendu' || user.status === 'en_attente');
-    if (!trimmed || sending || isInputBlockedNow) return;
-
-    const softwareHint = selectedSoftwareId;
-    setSending(true);
-    setInputText('');
-    setSelectedSoftwareId(undefined);
-
-    try {
-      let targetConvId = activeConversationId;
-      if (!targetConvId) {
-        const created = await handleCreateConversation();
-        if (!created) return;
-        targetConvId = created.id;
-      }
-
-      const { ok, data } = await apiFetch<{
-        success: boolean;
-        pending?: boolean;
-        jobId?: string;
-        userMessage?: Message;
-        assistantMessage?: Message;
-        conversation?: Conversation;
-      }>(`/api/conversations/${targetConvId}/send`, {
-        method: 'POST',
-        body: JSON.stringify({ content: trimmed, softwareId: softwareHint }),
-      });
-
-      if (!ok || !data.success) return;
-
-      if (data.userMessage) {
-        setMessages((prev) => appendUniqueMessage(prev, data.userMessage!));
-      }
-      if (data.conversation) {
-        setConversations((prev) => {
-          const exists = prev.some((c) => c.id === data.conversation!.id);
-          const updated = exists ? prev.map((c) => (c.id === data.conversation!.id ? data.conversation! : c)) : [data.conversation!, ...prev];
-          return [...updated].sort((a, b) => b.updatedAt - a.updatedAt);
-        });
-      }
-
-      if (data.pending && data.jobId) {
-        await pollJobCompletion(targetConvId, data.jobId);
-      } else if (data.assistantMessage) {
-        setMessages((prev) => appendUniqueMessage(prev, data.assistantMessage!));
-      }
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleUpdateMessageContent = async (messageId: string, newContent: string) => {
-    if (!activeConversationId) return;
-    const { ok, data } = await apiFetch<{ success: boolean; message?: Message }>(`/api/conversations/${activeConversationId}/messages/${messageId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ content: newContent }),
-    });
-    if (ok && data.success && data.message) {
-      setMessages((prev) => prev.map((m) => (m.id === messageId ? data.message! : m)));
-    }
-  };
-
-  const handleInsertCommand = (command: string, softwareId?: string) => {
-    if (softwareId) {
-      setSelectedSoftwareId(softwareId);
-    }
-    setInputText((prev) => (prev.trim() ? `${prev.trim()}\n${command}` : command));
+  const handleInsertCommand = (command: string) => {
+    setInputValue(command);
     setTimeout(() => {
       textareaRef.current?.focus();
     }, 50);
   };
 
-  const handleCopyMessage = async (msgId: string, content: string) => {
-    try {
-      await navigator.clipboard.writeText(content);
-      setCopiedMsgId(msgId);
-      setTimeout(() => setCopiedMsgId(null), 1800);
-    } catch {
-      // Ignore clipboard failure
-    }
-  };
+  const handleAttachmentPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
-  const scrollToTop = () => {
-    messagesContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  const handleAdminButtonClick = () => {
-    if (activeView === 'admin') {
-      setActiveView('chat');
-      return;
-    }
-    if (getAdminToken()) {
-      setActiveView('admin');
-      return;
-    }
-    setAdminPasswordModalOpen(true);
-  };
-
-  const handleVerifyAdminPassword = async (password: string): Promise<string | null> => {
-    try {
-      const { ok, data } = await apiFetch<{ success: boolean; adminToken?: string; message?: string }>('/api/admin/unlock', {
-        method: 'POST',
-        body: JSON.stringify({ password }),
-      });
-      if (!ok || !data.success || !data.adminToken) {
-        return data.message || 'Mot de passe administrateur incorrect.';
+    const loaded: AttachmentPayload[] = [];
+    for (const file of files) {
+      try {
+        if (/\.(xlsx|xls)$/i.test(file.name)) {
+          const buf = await file.arrayBuffer();
+          const wb = XLSX.read(buf, { type: 'array' });
+          const sheets: Record<string, unknown[]> = {};
+          wb.SheetNames.forEach((name) => {
+            sheets[name] = XLSX.utils.sheet_to_json(wb.Sheets[name]);
+          });
+          loaded.push({ name: file.name, content: sheets });
+        } else {
+          const text = await file.text();
+          loaded.push({ name: file.name, content: text });
+        }
+      } catch {
+        // Skip unreadable file
       }
-      setAdminToken(data.adminToken);
-      setAdminPasswordModalOpen(false);
-      setActiveView('admin');
-      return null;
-    } catch {
-      return 'Impossible de joindre le serveur E-audit.';
+    }
+    setAttachments((prev) => [...prev, ...loaded]);
+    e.target.value = '';
+  };
+
+  const pollJobUntilDone = (convId: string, jobId: string) => {
+    if (pollTimerRef.current) {
+      window.clearInterval(pollTimerRef.current);
+    }
+    pollTimerRef.current = window.setInterval(async () => {
+      try {
+        const statusRes = await chatApi.getJobStatus(convId, jobId);
+        if (statusRes.status === 'completed' && statusRes.assistantMessage) {
+          if (pollTimerRef.current) {
+            window.clearInterval(pollTimerRef.current);
+            pollTimerRef.current = null;
+          }
+          setMessages((prev) => {
+            const exists = prev.some((m) => m.id === statusRes.assistantMessage!.id);
+            return exists ? prev : [...prev, statusRes.assistantMessage!];
+          });
+          setConversations((prev) => prev.map((c) => (c.id === statusRes.conversation.id ? statusRes.conversation : c)));
+          setSending(false);
+        }
+      } catch (err) {
+        console.error('[E-audit] Poll error:', err);
+        if (pollTimerRef.current) {
+          window.clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
+        setSending(false);
+      }
+    }, 2000);
+  };
+
+  const handleSendMessage = async () => {
+    const trimmed = inputValue.trim();
+    if (!trimmed || sending || !user) return;
+
+    setSending(true);
+    try {
+      let convId: string;
+      if (activeConvId) {
+        convId = activeConvId;
+      } else {
+        const created = await chatApi.createConversation({
+          name: 'Nouvelle mission E-audit',
+          type: workflowType,
+        });
+        convId = created.conversation.id;
+        setConversations((prev) => [created.conversation, ...prev]);
+        setActiveConvId(convId);
+      }
+
+      const outgoingAttachments = attachments.length > 0 ? attachments : undefined;
+      setInputValue('');
+      setAttachments([]);
+
+      const res = await chatApi.sendMessage(convId, {
+        content: trimmed,
+        attachments: outgoingAttachments,
+      });
+
+      setMessages((prev) => {
+        const next = [...prev, res.userMessage];
+        if (res.assistantMessage) next.push(res.assistantMessage);
+        return next;
+      });
+      setConversations((prev) => prev.map((c) => (c.id === res.conversation.id ? res.conversation : c)));
+
+      if (res.pending && res.jobId) {
+        pollJobUntilDone(convId, res.jobId);
+      } else {
+        setSending(false);
+      }
+    } catch (err) {
+      console.error('[E-audit] Send error:', err);
+      setSending(false);
     }
   };
 
-  if (authChecking) {
-    return (
-      <div className='min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950 text-gray-600 dark:text-gray-300'>
-        <div className='flex items-center gap-3'>
-          <Loader2 className='w-5 h-5 animate-spin text-[#6b1102]' />
-          <span className='text-sm font-medium'>Chargement d&apos;E-audit...</span>
-        </div>
-      </div>
-    );
+  const handleCopyMessage = async (msg: StoredMessage) => {
+    try {
+      await navigator.clipboard.writeText(msg.content);
+      setCopiedMsgId(msg.id);
+      setTimeout(() => setCopiedMsgId(null), 1600);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleLogout = async () => {
+    await authApi.logout();
+    setUser(null);
+    setView('chat');
+  };
+
+  const filteredConversations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return conversations.filter((c) => !q || c.name.toLowerCase().includes(q));
+  }, [conversations, searchQuery]);
+
+  const activeConversation = useMemo(() => conversations.find((c) => c.id === activeConvId) || null, [conversations, activeConvId]);
+
+  const activeSoftwareCount = useMemo(() => {
+    if (!user) return 0;
+    return Object.values(user.softwareAccess || {}).filter((s) => s.isActive).length;
+  }, [user]);
+
+  const totalSoftwares = useMemo(() => {
+    if (!user) return 11;
+    return Object.keys(user.softwareAccess || {}).length || 11;
+  }, [user]);
+
+  if (!authChecked) {
+    return <div className='h-screen flex items-center justify-center bg-white dark:bg-gray-950 text-gray-600 dark:text-gray-300 text-sm'>Chargement d&apos;E-audit...</div>;
   }
 
   if (!user) {
     return (
-      <AuthPage
-        onAuthenticated={(authenticatedUser, openAdmin) => {
-          setUser(authenticatedUser);
-          if (openAdmin) {
-            setActiveView('admin');
-          }
+      <LoginView
+        onAuthenticated={(loggedUser, goToAdmin) => {
+          setUser(loggedUser);
+          if (goToAdmin) setView('admin');
         }}
       />
     );
   }
 
-  const activeConversation = conversations.find((c) => c.id === activeConversationId) || null;
-  const filteredConversations = conversations.filter((c) => c.name.toLowerCase().includes(searchQuery.trim().toLowerCase()));
-  const clientStatus = user.status || 'autorise';
-  const isBlocked = user.role !== 'admin' && clientStatus === 'bloque';
-  const isInputLocked = user.role !== 'admin' && (clientStatus === 'bloque' || clientStatus === 'suspendu' || clientStatus === 'en_attente');
-  const activeUnlockedCount = user.role === 'admin' ? softwares.length : Object.values(user.softwareAccess || {}).filter((s) => s.nodeUnlocked).length;
-
   return (
-    <div className='flex h-screen w-screen overflow-hidden bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100'>
+    <div className='h-screen flex bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 overflow-hidden'>
       {/* Sidebar */}
-      <aside className={`${sidebarOpen ? 'w-72' : 'w-0 overflow-hidden'} shrink-0 flex flex-col bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 transition-all duration-200`}>
-        <div className='p-4 flex items-center justify-between border-b border-gray-100 dark:border-gray-800'>
-          <div className='flex items-center gap-2.5'>
-            <img src='/logo.png' alt='E-audit' className='w-9 h-9 rounded-lg object-contain' />
-            <div>
-              <div className='font-bold text-base leading-tight text-gray-900 dark:text-white'>E-audit</div>
-              <div className='text-[10px] font-semibold tracking-wider text-gray-500 dark:text-gray-400 uppercase'>AUDIT &amp; CONTRÔLE</div>
+      {sidebarOpen && (
+        <aside className='w-72 shrink-0 bg-stone-50 dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col h-full'>
+          {/* Brand Header */}
+          <div className='h-14 px-4 flex items-center justify-between border-b border-gray-200 dark:border-gray-800 shrink-0'>
+            <div className='flex items-center gap-2.5'>
+              <img src='/logo.png' alt='E-audit' className='w-8 h-8 rounded-lg object-contain' />
+              <div>
+                <div className='font-bold text-sm text-gray-900 dark:text-white leading-tight'>E-audit</div>
+                <div className='text-[10px] font-semibold tracking-wider text-gray-500 uppercase'>Audit &amp; Contrôle</div>
+              </div>
+            </div>
+            <button type='button' onClick={() => setSidebarOpen(false)} className='p-1.5 rounded-lg text-gray-500 hover:bg-gray-200/70 dark:hover:bg-gray-800 cursor-pointer' title='Réduire la barre latérale'>
+              <Menu className='w-4 h-4' />
+            </button>
+          </div>
+
+          {/* New Mission & Mode */}
+          <div className='p-3 space-y-2.5 border-b border-gray-200 dark:border-gray-800 shrink-0'>
+            <button type='button' onClick={handleNewMission} className='w-full py-2.5 px-3 rounded-xl bg-[#6b1102] hover:bg-[#8b2112] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer'>
+              <Plus className='w-4 h-4' />
+              <span>Nouvelle mission</span>
+            </button>
+
+            <div className='grid grid-cols-2 bg-gray-200/70 dark:bg-gray-800 p-0.5 rounded-lg text-xs font-medium'>
+              <button type='button' onClick={() => setWorkflowType('n8n')} className={`py-1.5 rounded-md cursor-pointer transition-colors ${workflowType === 'n8n' ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-xs' : 'text-gray-600 dark:text-gray-400'}`}>
+                Standard n8n
+              </button>
+              <button type='button' onClick={() => setWorkflowType('n8n-multi-workflow')} className={`py-1.5 rounded-md cursor-pointer transition-colors ${workflowType === 'n8n-multi-workflow' ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-xs' : 'text-gray-600 dark:text-gray-400'}`}>
+                Multi-Workflow
+              </button>
+            </div>
+
+            <div className='relative'>
+              <Search className='w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2' />
+              <input type='text' value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder='Rechercher...' className='w-full pl-8 pr-3 py-1.5 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs focus:outline-none focus:ring-1 focus:ring-[#6b1102]' />
             </div>
           </div>
-          <button type='button' onClick={() => setSidebarOpen(false)} title='Réduire le panneau' className='p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer'>
-            <PanelLeftClose className='w-4 h-4' />
-          </button>
-        </div>
 
-        <div className='p-3 space-y-2.5'>
-          <button type='button' onClick={() => void handleCreateConversation()} className='w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#6b1102] hover:bg-[#550d01] text-white font-semibold text-sm shadow-sm transition-colors cursor-pointer'>
-            <Plus className='w-4 h-4' />
-            <span>Nouvelle mission</span>
-          </button>
-
-          <div className='flex items-center gap-1 rounded-lg bg-gray-100 dark:bg-gray-800 p-1 text-xs'>
-            <button type='button' onClick={() => setNewWorkflowType('n8n')} className={`flex-1 py-1.5 px-2 rounded-md font-medium transition-colors cursor-pointer ${newWorkflowType === 'n8n' ? 'bg-white dark:bg-gray-700 text-[#6b1102] dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}>
-              Standard n8n
-            </button>
-            <button type='button' onClick={() => setNewWorkflowType('n8n-multi-workflow')} className={`flex-1 py-1.5 px-2 rounded-md font-medium transition-colors cursor-pointer ${newWorkflowType === 'n8n-multi-workflow' ? 'bg-white dark:bg-gray-700 text-[#6b1102] dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}>
-              Multi-Workflow
-            </button>
-          </div>
-
-          <div className='relative'>
-            <Search className='w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2' />
-            <input type='text' value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder='Rechercher...' className='w-full pl-8 pr-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-transparent focus:border-gray-300 dark:focus:border-gray-600 text-xs text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:outline-none' />
-          </div>
-        </div>
-
-        <div className='px-4 py-1.5 text-[11px] font-semibold tracking-wider text-gray-400 uppercase'>HISTORIQUE ({filteredConversations.length})</div>
-
-        <div className='flex-1 overflow-y-auto px-2 pb-3 space-y-1 eaudit-scroll'>
-          {filteredConversations.length === 0 ? (
-            <div className='px-3 py-6 text-center text-xs text-gray-400'>Aucune mission trouvée</div>
-          ) : (
-            filteredConversations.map((conv) => {
-              const isActive = conv.id === activeConversationId;
-              return (
-                <div
-                  key={conv.id}
-                  role='button'
-                  tabIndex={0}
-                  onClick={() => {
-                    setActiveConversationId(conv.id);
-                    setActiveView('chat');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      setActiveConversationId(conv.id);
-                      setActiveView('chat');
-                    }
-                  }}
-                  className={`group flex items-start justify-between gap-2 px-3 py-2.5 rounded-xl cursor-pointer transition-colors ${isActive && activeView === 'chat' ? 'bg-[#6b1102]/10 dark:bg-[#6b1102]/25 text-[#6b1102] dark:text-[#ff8a7a]' : 'hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300'}`}
-                >
-                  <div className='min-w-0 flex-1'>
-                    <div className='text-xs font-medium truncate'>{conv.name}</div>
-                    <div className='mt-0.5 flex items-center gap-1.5 text-[11px] text-gray-400 dark:text-gray-500'>
-                      <span>{conv.type === 'n8n-multi-workflow' ? 'multi' : 'n8n'}</span>
-                      <span>·</span>
-                      <span>{formatShortDate(conv.updatedAt)}</span>
+          {/* History List */}
+          <div className='flex-1 overflow-y-auto px-2 py-2 space-y-1'>
+            <div className='px-2 py-1 text-[11px] font-bold tracking-wider text-gray-400 uppercase'>Historique ({filteredConversations.length})</div>
+            {filteredConversations.length === 0 ? (
+              <div className='px-3 py-6 text-center text-xs text-gray-400'>Aucune mission enregistrée</div>
+            ) : (
+              filteredConversations.map((conv) => {
+                const isActive = conv.id === activeConvId && view === 'chat';
+                const dateStr = new Date(conv.updatedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+                return (
+                  <div
+                    key={conv.id}
+                    onClick={() => {
+                      setActiveConvId(conv.id);
+                      setView('chat');
+                    }}
+                    className={`group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl cursor-pointer transition-colors ${isActive ? 'bg-[#6b1102]/10 text-[#6b1102] dark:bg-[#6b1102]/25 dark:text-[#ffb4a9]' : 'hover:bg-gray-200/60 dark:hover:bg-gray-800/60 text-gray-700 dark:text-gray-300'}`}
+                  >
+                    <div className='min-w-0 flex-1'>
+                      <div className='text-xs font-medium truncate'>{conv.name}</div>
+                      <div className='text-[10px] text-gray-400 mt-0.5'>
+                        {conv.type === 'n8n-multi-workflow' ? 'multi' : 'n8n'} · {dateStr}
+                      </div>
                     </div>
+                    <button type='button' onClick={(e) => handleDeleteConversation(conv.id, e)} className='opacity-0 group-hover:opacity-100 p-1 rounded text-gray-400 hover:text-red-600 transition-opacity cursor-pointer' title='Supprimer la mission'>
+                      <Trash2 className='w-3.5 h-3.5' />
+                    </button>
                   </div>
-                  <button type='button' onClick={(e) => void handleDeleteConversation(e, conv.id)} title='Supprimer cette mission' className='opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-red-100 dark:hover:bg-red-900/40 text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-opacity cursor-pointer'>
-                    <Trash2 className='w-3.5 h-3.5' />
-                  </button>
-                </div>
-              );
-            })
-          )}
-        </div>
+                );
+              })
+            )}
+          </div>
 
-        {/* User Footer */}
-        <div className='p-3 border-t border-gray-100 dark:border-gray-800 space-y-2'>
-          <div className='flex items-center justify-between px-2 py-1.5'>
-            <div className='flex items-center gap-2.5 min-w-0'>
-              <div className='w-8 h-8 rounded-full bg-[#6b1102]/10 dark:bg-[#6b1102]/30 text-[#6b1102] dark:text-[#ff8a7a] flex items-center justify-center shrink-0'>
-                <UserIcon className='w-4 h-4' />
+          {/* User Footer */}
+          <div className='p-3 border-t border-gray-200 dark:border-gray-800 space-y-2 shrink-0 bg-white/60 dark:bg-gray-900/80'>
+            <div className='flex items-center justify-between gap-2 px-1'>
+              <div className='flex items-center gap-2.5 min-w-0'>
+                <div className='w-8 h-8 rounded-full bg-[#6b1102]/10 text-[#6b1102] dark:text-[#ff6b5b] flex items-center justify-center shrink-0'>
+                  <UserIcon className='w-4 h-4' />
+                </div>
+                <div className='min-w-0'>
+                  <div className='text-xs font-bold text-gray-900 dark:text-white truncate'>{user.username}</div>
+                  <div className='text-[11px] text-gray-500 dark:text-gray-400'>{user.role === 'admin' ? 'Administrateur' : `${activeSoftwareCount}/${totalSoftwares} logiciel(s)`}</div>
+                </div>
               </div>
-              <div className='min-w-0'>
-                <div className='text-xs font-semibold text-gray-800 dark:text-gray-100 truncate'>{user.username}</div>
-                <div className='text-[11px] text-gray-400'>{user.role === 'admin' ? 'Administrateur' : `${activeUnlockedCount}/${softwares.length || 11} logiciel(s)`}</div>
-              </div>
+              <button type='button' onClick={() => setIsDark((d) => !d)} className='p-1.5 rounded-lg text-gray-500 hover:bg-gray-200/70 dark:hover:bg-gray-800 cursor-pointer' title={isDark ? 'Mode clair' : 'Mode sombre'}>
+                {isDark ? <Sun className='w-4 h-4' /> : <Moon className='w-4 h-4' />}
+              </button>
             </div>
-            <button type='button' onClick={() => setIsDark((prev) => !prev)} title={isDark ? 'Passer au thème clair' : 'Passer au thème sombre'} className='p-1.5 rounded-lg text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer'>
-              {isDark ? <Sun className='w-4 h-4' /> : <Moon className='w-4 h-4' />}
+
+            <button type='button' onClick={() => setView((v) => (v === 'admin' ? 'chat' : 'admin'))} className='w-full py-2 px-3 rounded-xl bg-amber-900/10 hover:bg-amber-900/20 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 text-[#6b1102] dark:text-[#ffb4a9] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors'>
+              <Shield className='w-3.5 h-3.5' />
+              <span>{view === 'admin' ? 'Retour au Chat' : 'Admin'}</span>
+            </button>
+
+            <button type='button' onClick={handleLogout} className='w-full py-2 px-3 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs font-medium flex items-center justify-center gap-2 cursor-pointer transition-colors'>
+              <LogOut className='w-3.5 h-3.5' />
+              <span>Se déconnecter</span>
             </button>
           </div>
-          <button type='button' onClick={handleAdminButtonClick} className={`w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${activeView === 'admin' ? 'bg-[#6b1102] text-white' : 'bg-[#6b1102]/10 hover:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff8a7a]'}`}>
-            <Shield className='w-3.5 h-3.5' />
-            <span>{activeView === 'admin' ? 'Retour au Chat' : 'Admin'}</span>
-          </button>
-          <button type='button' onClick={() => void handleLogout()} className='w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 text-xs font-medium text-gray-700 dark:text-gray-300 transition-colors cursor-pointer'>
-            <LogOut className='w-3.5 h-3.5' />
-            <span>Se déconnecter</span>
-          </button>
-        </div>
-      </aside>
+        </aside>
+      )}
 
       {/* Main Content */}
-      <div className='flex-1 flex flex-col min-w-0 h-full'>
-        {activeView === 'admin' ? (
-          <AdminDashboard
-            onBackToChat={() => {
-              setActiveView('chat');
-              void refreshClientSubscriptions();
-            }}
-          />
-        ) : (
-          <>
-            {/* Top Header */}
-            <header className='h-12 shrink-0 px-4 flex items-center justify-between bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800'>
-              <div className='flex items-center gap-2.5'>
-                {!sidebarOpen && (
-                  <button type='button' onClick={() => setSidebarOpen(true)} title='Ouvrir le panneau' className='p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer'>
-                    <PanelLeftOpen className='w-4 h-4' />
-                  </button>
-                )}
-                <img src='/logo.png' alt='E-audit' className='w-6 h-6 rounded object-contain' />
-                <span className='font-bold text-sm text-gray-900 dark:text-white'>E-audit</span>
-              </div>
-              <div className='flex items-center gap-3'>
-                <span className='hidden sm:block text-xs text-gray-400 dark:text-gray-500'>Automatisez vos activités, d&apos;audit, risque et contrôle</span>
-                <ScreenSelector showLabel={false} />
-                <button type='button' onClick={handleAdminButtonClick} className='inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#6b1102]/10 hover:bg-[#6b1102]/20 text-[#6b1102] dark:text-[#ff8a7a] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0' title='Accéder à la Page Admin'>
-                  <Shield className='w-3.5 h-3.5' />
-                  <span>Admin</span>
+      {view === 'admin' ? (
+        <AdminPortal onBackToChat={() => setView('chat')} />
+      ) : (
+        <main className='flex-1 flex flex-col min-w-0 h-full overflow-hidden'>
+          {/* Topbar */}
+          <header className='h-14 px-4 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex items-center justify-between gap-3 shrink-0'>
+            <div className='flex items-center gap-3 min-w-0'>
+              {!sidebarOpen && (
+                <button type='button' onClick={() => setSidebarOpen(true)} className='p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer' title='Ouvrir la barre latérale'>
+                  <Menu className='w-4 h-4' />
                 </button>
-              </div>
-            </header>
-
-            {/* Active Conversation Sub-header */}
-            {activeConversation && (
-              <div className='h-10 shrink-0 px-4 flex items-center justify-between bg-white/70 dark:bg-gray-900/70 border-b border-gray-200 dark:border-gray-800 text-xs'>
-                <div className='flex items-center gap-2 min-w-0'>
-                  <span className='font-semibold text-gray-800 dark:text-gray-200 truncate'>{activeConversation.name}</span>
-                  <span className='inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#6b1102]/10 text-[#6b1102] dark:bg-[#6b1102]/30 dark:text-[#ff8a7a] font-medium shrink-0'>
-                    <GitBranch className='w-3 h-3' />
-                    {activeConversation.type === 'n8n-multi-workflow' ? 'multi-workflow' : 'n8n'}
-                  </span>
-                </div>
-                <div className='flex items-center gap-2 text-gray-400 shrink-0'>
-                  <button type='button' onClick={scrollToTop} title='Haut de la conversation' className='p-1 rounded hover:bg-gray-200/70 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer'>
-                    <ArrowUp className='w-3.5 h-3.5' />
-                  </button>
-                  <button type='button' onClick={scrollToBottom} title='Bas de la conversation' className='p-1 rounded hover:bg-gray-200/70 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer'>
-                    <ArrowDown className='w-3.5 h-3.5' />
-                  </button>
-                  <span>{messages.length} message(s)</span>
+              )}
+              <img src='/logo.png' alt='E-audit' className='w-7 h-7 rounded object-contain shrink-0' />
+              <div className='min-w-0'>
+                <div className='flex items-center gap-2'>
+                  <span className='font-bold text-sm text-gray-900 dark:text-white truncate'>{activeConversation ? activeConversation.name : 'E-audit'}</span>
+                  {activeConversation && <span className='px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#6b1102]/10 text-[#6b1102] dark:bg-[#6b1102]/30 dark:text-[#ffb4a9]'>{activeConversation.type}</span>}
                 </div>
               </div>
-            )}
+            </div>
 
-            {/* Messages Scroll Area */}
-            <div ref={messagesContainerRef} data-widescreen-scroll='true' className='flex-1 overflow-y-auto px-4 sm:px-8 py-6 space-y-5 eaudit-scroll'>
-              {loadingConv ? (
-                <div className='h-full flex items-center justify-center text-sm text-gray-400 gap-2'>
-                  <Loader2 className='w-4 h-4 animate-spin text-[#6b1102]' />
-                  <span>Chargement de la mission...</span>
-                </div>
-              ) : messages.length === 0 ? (
-                <div className='max-w-2xl mx-auto mt-10 text-center space-y-6'>
-                  <div className='inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white dark:bg-gray-900 shadow-md border border-gray-200 dark:border-gray-800'>
-                    <img src='/logo.png' alt='E-audit' className='w-11 h-11 object-contain' />
-                  </div>
-                  <div>
-                    <h2 className='text-xl font-bold text-gray-900 dark:text-white'>Prêt pour votre mission E-audit</h2>
-                    <p className='mt-2 text-sm text-gray-500 dark:text-gray-400'>
-                      Utilisez le bouton <strong className='text-[#6b1102] dark:text-[#ff8a7a]'>Démarrer</strong> ci-dessous pour générer des programmes de travail, cartographies des risques, feuilles de couverture ou cours CIA.
-                    </p>
-                  </div>
-                  <div className='grid grid-cols-1 sm:grid-cols-2 gap-3 text-left'>
-                    {[
-                      {
-                        title: 'Feuille couverture · Caisse (AA200)',
-                        cmd: '- [Demo] = Activate\n- [Command] = /feuille couverture\n- [Processus] = Trésorerie\n- [test] = AA200\n- [reference] = Caisse\n- [Nb de lignes] = 10',
-                      },
-                      {
-                        title: 'Cartographie des risques · Trésorerie',
-                        cmd: '- [Command] = /Cartographie des risques\n- [Processus] = Sécurité trésorerie\n- [Nb de lignes] = 20',
-                      },
-                    ].map((preset) => (
-                      <button key={preset.title} type='button' onClick={() => handleInsertCommand(preset.cmd)} className='p-3.5 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 hover:border-[#6b1102]/50 shadow-xs transition-all cursor-pointer group'>
-                        <div className='flex items-center gap-2 text-xs font-semibold text-gray-800 dark:text-gray-100 group-hover:text-[#6b1102] dark:group-hover:text-[#ff8a7a]'>
-                          <Sparkles className='w-3.5 h-3.5 text-[#6b1102] dark:text-[#ff8a7a]' />
-                          <span>{preset.title}</span>
-                        </div>
-                        <p className='mt-1 text-[11px] text-gray-400 line-clamp-2 font-mono'>{preset.cmd}</p>
-                      </button>
-                    ))}
-                  </div>
+            <div className='flex items-center gap-2 shrink-0'>
+              <span className='hidden lg:inline text-xs text-gray-400 mr-2'>Automatisez vos activités, d&apos;audit, risque et contrôle</span>
+              <ScreenSelector />
+              <button type='button' onClick={() => setView('admin')} className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-xs font-semibold text-gray-700 dark:text-gray-200 cursor-pointer'>
+                <Shield className='w-3.5 h-3.5 text-[#6b1102] dark:text-[#ff6b5b]' />
+                <span>Admin</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Messages Scroll Area */}
+          <div className='flex-1 overflow-y-auto px-4 sm:px-6 py-6 bg-white dark:bg-gray-950'>
+            <div data-widescreen-target='container' className='max-w-4xl mx-auto space-y-6'>
+              {messages.length === 0 ? (
+                <div className='py-16 text-center space-y-4'>
+                  <img src='/logo.png' alt='E-audit' className='w-16 h-16 mx-auto rounded-2xl shadow-sm object-contain' />
+                  <h2 className='text-xl font-bold text-gray-900 dark:text-white'>Bienvenue sur E-audit</h2>
+                  <p className='text-sm text-gray-500 dark:text-gray-400 max-w-lg mx-auto'>
+                    Utilisez le menu <strong>Démarrer</strong> ci-dessous pour générer un programme de travail, une feuille de couverture, une cartographie des risques, ou réviser le CIA.
+                  </p>
                 </div>
               ) : (
-                <div data-widescreen-target='container' className='max-w-5xl mx-auto space-y-5'>
-                  {messages.map((msg) =>
-                    msg.role === 'user' ? (
+                messages.map((msg) => {
+                  const isUser = msg.role === 'user';
+                  const timeStr = new Date(msg.createdAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+                  if (isUser) {
+                    return (
                       <div key={msg.id} className='flex justify-end'>
-                        <div className='max-w-2xl rounded-2xl rounded-tr-sm bg-[#6b1102] text-white px-4 py-3 text-sm whitespace-pre-wrap shadow-sm'>{msg.content}</div>
+                        <div className='max-w-xl bg-[#6b1102] text-white rounded-2xl rounded-tr-sm px-4 py-3 shadow-sm text-sm whitespace-pre-wrap'>{msg.content}</div>
                       </div>
-                    ) : (
-                      <div key={msg.id} className='flex items-start gap-3'>
-                        <div className='w-8 h-8 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 flex items-center justify-center shrink-0 shadow-xs mt-1'>
-                          <img src='/logo.png' alt='E-audit' className='w-6 h-6 object-contain' />
-                        </div>
-                        <div data-widescreen-target='bubble' className='flex-1 min-w-0'>
-                          <div data-widescreen-target='bubble-inner' className='bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl rounded-tl-sm px-5 py-4 shadow-xs'>
-                            <MarkdownMessage messageId={msg.id} content={msg.content} isDark={isDark} onUpdateMessageContent={handleUpdateMessageContent} />
-                            <div className='mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-400'>
-                              <span>
-                                {formatTime(msg.createdAt)}
-                                {msg.metadata?.format ? ` · ${String(msg.metadata.format)}` : ''}
-                              </span>
-                              <button type='button' onClick={() => void handleCopyMessage(msg.id, msg.content)} className='inline-flex items-center gap-1 hover:text-gray-700 dark:hover:text-gray-200 transition-colors cursor-pointer'>
-                                {copiedMsgId === msg.id ? <Check className='w-3.5 h-3.5 text-emerald-500' /> : <Copy className='w-3.5 h-3.5' />}
-                                <span>{copiedMsgId === msg.id ? 'Copié' : 'Copier'}</span>
-                              </button>
-                            </div>
+                    );
+                  }
+
+                  return (
+                    <div key={msg.id} className='flex gap-3 sm:gap-4 items-start'>
+                      <img src='/logo.png' alt='E-audit' className='w-8 h-8 rounded-lg object-contain shrink-0 mt-1 border border-gray-200 dark:border-gray-800' />
+                      <div data-widescreen-target='bubble' className='flex-1 min-w-0'>
+                        <div data-widescreen-target='bubble-inner' className='bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl rounded-tl-sm p-4 sm:p-5 shadow-xs'>
+                          <MessageRenderer message={msg} isDark={isDark} onSaveTableChanges={handleSaveTableChangesByMessageId} />
+
+                          <div className='mt-3 pt-2 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-400'>
+                            <span>
+                              {timeStr}
+                              {msg.metadata?.caseName ? ` · ${msg.metadata.caseName}` : ''}
+                            </span>
+                            <button type='button' onClick={() => handleCopyMessage(msg)} className='inline-flex items-center gap-1 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer'>
+                              {copiedMsgId === msg.id ? <Check className='w-3 h-3 text-emerald-500' /> : <Copy className='w-3 h-3' />}
+                              <span>{copiedMsgId === msg.id ? 'Copié' : 'Copier'}</span>
+                            </button>
                           </div>
                         </div>
                       </div>
-                    )
-                  )}
-
-                  {sending && (
-                    <div className='flex items-start gap-3'>
-                      <div className='w-8 h-8 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 flex items-center justify-center shrink-0 shadow-xs mt-1'>
-                        <img src='/logo.png' alt='E-audit' className='w-6 h-6 object-contain' />
-                      </div>
-                      <div className='bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl rounded-tl-sm px-5 py-4 shadow-xs flex items-center gap-3 text-sm text-gray-500 dark:text-gray-400'>
-                        <Loader2 className='w-4 h-4 animate-spin text-[#6b1102]' />
-                        <span>Exécution du workflow n8n en cours...</span>
-                      </div>
                     </div>
-                  )}
+                  );
+                })
+              )}
+
+              {sending && (
+                <div className='flex gap-3 items-start'>
+                  <img src='/logo.png' alt='E-audit' className='w-8 h-8 rounded-lg object-contain shrink-0 animate-pulse' />
+                  <div className='bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl px-4 py-3 text-xs text-gray-500 dark:text-gray-400'>Traitement du workflow E-audit en cours...</div>
                 </div>
               )}
+
               <div ref={messagesEndRef} />
             </div>
+          </div>
 
-            {/* Bottom Composer */}
-            <div className='shrink-0 px-4 sm:px-8 pb-4 pt-2 bg-gray-50 dark:bg-gray-950'>
-              <div className='max-w-4xl mx-auto space-y-2'>
-                {isInputLocked && (
-                  <div className={`flex items-center gap-2.5 px-3.5 py-2 rounded-xl border text-xs ${isBlocked ? 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-300' : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-300'}`}>
-                    {isBlocked ? <Lock className='w-4 h-4 shrink-0' /> : <AlertTriangle className='w-4 h-4 shrink-0' />}
-                    <span>{clientStatus === 'bloque' ? 'Compte bloqué : le Menu Démarrer et la zone de saisie sont verrouillés. Contactez l’administrateur.' : clientStatus === 'suspendu' ? 'Compte suspendu : la zone de saisie est bloquée. Vous pouvez consulter le menu Démarrer et vos clés API.' : 'Compte en attente de validation : la zone de saisie est bloquée jusqu’à activation par l’administrateur.'}</span>
-                  </div>
-                )}
-                <div className={`bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-3 ${isInputLocked ? 'bg-gray-100/80 dark:bg-gray-900/60' : ''}`}>
-                  <textarea
-                    ref={textareaRef}
-                    value={inputText}
-                    disabled={isInputLocked || sending}
-                    onChange={(e) => setInputText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        void handleSendMessage();
-                      }
-                    }}
-                    rows={2}
-                    placeholder={isInputLocked ? 'Zone de saisie verrouillée pour votre statut de compte.' : "Saisissez votre commande d'audit ou sélectionnez via Démarrer... (Entrée pour envoyer)"}
-                    className='w-full resize-none bg-transparent text-sm text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:outline-none px-1 py-1 max-h-48 disabled:opacity-60 disabled:cursor-not-allowed'
-                  />
-                  <div className='mt-2 flex items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-gray-800'>
-                    <div className='flex items-center gap-2 flex-wrap'>
-                      <DemarrerMenu onInsertCommand={handleInsertCommand} disabled={sending || isBlocked} softwareAccess={user.softwareAccess} userRole={user.role} />
-                      <button type='button' onClick={() => setApiKeysModalOpen(true)} className='inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-sm font-medium bg-gray-100/80 dark:bg-gray-800/80 text-gray-700 dark:text-gray-300 hover:bg-[#6b1102]/10 dark:hover:bg-[#6b1102]/20 hover:text-[#6b1102] dark:hover:text-[#ff6b5b] transition-colors cursor-pointer whitespace-nowrap shrink-0' title='Gérer mes clés API et consulter mes abonnements'>
-                        <KeyRound className='w-4 h-4' />
-                        <span>Clés API</span>
+          {/* Composer Area */}
+          <div className='border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3 shrink-0'>
+            <div className='max-w-4xl mx-auto'>
+              {attachments.length > 0 && (
+                <div className='flex flex-wrap gap-1.5 mb-2'>
+                  {attachments.map((att, idx) => (
+                    <span key={idx} className='inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#6b1102]/10 text-[#6b1102] dark:text-[#ffb4a9] text-xs font-medium'>
+                      <span>{att.name}</span>
+                      <button type='button' onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))} className='hover:opacity-70 cursor-pointer'>
+                        <X className='w-3 h-3' />
                       </button>
-                    </div>
-                    <button type='button' onClick={() => void handleSendMessage()} disabled={isInputLocked || sending || !inputText.trim()} className='inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#6b1102] hover:bg-[#550d01] disabled:opacity-40 text-white text-sm font-medium transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0'>
-                      <Send className='w-4 h-4' />
-                      <span>Envoyer</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className='rounded-2xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/70 p-2.5 shadow-xs focus-within:ring-2 focus-within:ring-[#6b1102]/30 focus-within:border-[#6b1102]'>
+                <textarea
+                  ref={textareaRef}
+                  value={inputValue}
+                  onChange={(e) => setInputValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleSendMessage();
+                    }
+                  }}
+                  rows={2}
+                  placeholder="Saisissez votre commande d'audit ou sélectionnez via Démarrer... (Entrée pour envoyer)"
+                  className='w-full resize-none bg-transparent text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none px-1.5'
+                />
+
+                <div className='flex items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-gray-700/60 mt-1'>
+                  <div className='flex items-center gap-2 flex-wrap'>
+                    <DemarrerMenu onInsertCommand={handleInsertCommand} disabled={sending} />
+
+                    <button type='button' onClick={() => setApiKeysOpen(true)} className='flex items-center gap-1.5 px-3 py-2 rounded-full text-sm font-medium bg-gray-100/80 dark:bg-gray-800/80 text-gray-700 dark:text-gray-300 hover:bg-[#6b1102]/10 hover:text-[#6b1102] transition-colors cursor-pointer' title='Configurer mes clés API SaaS'>
+                      <KeyRound className='w-4 h-4' />
+                      <span>Clés API</span>
                     </button>
+
+                    <label className='flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-medium text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer' title='Joindre un fichier Excel, CSV ou JSON'>
+                      <Paperclip className='w-4 h-4' />
+                      <input type='file' accept='.xlsx,.xls,.csv,.json,.txt' multiple className='hidden' onChange={handleAttachmentPick} />
+                    </label>
                   </div>
+
+                  <button type='button' onClick={() => void handleSendMessage()} disabled={!inputValue.trim() || sending} className='inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#6b1102] hover:bg-[#8b2112] disabled:opacity-45 text-white text-sm font-semibold transition-colors cursor-pointer'>
+                    <Send className='w-4 h-4' />
+                    <span>Envoyer</span>
+                  </button>
                 </div>
               </div>
             </div>
-          </>
-        )}
-      </div>
+          </div>
+        </main>
+      )}
 
-      <ApiKeyClientModal isOpen={apiKeysModalOpen} onClose={() => setApiKeysModalOpen(false)} user={user} softwares={softwares} onUserUpdated={(updatedUser) => setUser(updatedUser)} />
-
-      <AdminPasswordModal isOpen={adminPasswordModalOpen} onClose={() => setAdminPasswordModalOpen(false)} onVerify={handleVerifyAdminPassword} />
+      {user && <ApiKeysModal isOpen={apiKeysOpen} user={user} onClose={() => setApiKeysOpen(false)} onUserUpdated={(updated) => setUser(updated)} />}
     </div>
   );
 };

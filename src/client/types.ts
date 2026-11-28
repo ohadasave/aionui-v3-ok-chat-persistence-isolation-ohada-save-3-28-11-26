@@ -1,7 +1,6 @@
-export type WorkflowType = 'n8n' | 'n8n-multi-workflow';
-
 export type ClientStatus = 'autorise' | 'bloque' | 'suspendu' | 'en_attente';
 export type RegistrationMode = 'cas1' | 'cas2';
+export type WorkflowType = 'n8n' | 'n8n-multi-workflow';
 
 export interface SaasSoftwareInfo {
   id: string;
@@ -23,7 +22,7 @@ export interface EvaluatedSoftwareSecurity {
   isActive: boolean;
 }
 
-export interface ClientSubscriptionRow {
+export interface ClientSubscriptionView {
   no: number;
   id: string;
   softwareId: string;
@@ -37,37 +36,21 @@ export interface ClientSubscriptionRow {
   isActive: boolean;
 }
 
-export interface AdminClientSubscriptionRow extends ClientSubscriptionRow {
-  apiKey: string;
-}
-
-export interface AdminClientRecord {
-  no: number;
+export interface ClientUser {
   id: string;
   username: string;
   nom: string;
   prenom: string;
   email: string;
-  status: ClientStatus;
-  createdAt: number;
-  subscriptions: AdminClientSubscriptionRow[];
-}
-
-export interface User {
-  id: string;
-  username: string;
-  nom?: string;
-  prenom?: string;
-  email?: string;
   role: 'admin' | 'user';
-  status?: ClientStatus;
-  clientApiKeys?: Record<string, string>;
-  subscriptionsView?: ClientSubscriptionRow[];
-  softwareAccess?: Record<string, EvaluatedSoftwareSecurity>;
-  registrationMode?: RegistrationMode;
+  status: ClientStatus;
+  clientApiKeys: Record<string, string>;
+  subscriptionsView: ClientSubscriptionView[];
+  softwareAccess: Record<string, EvaluatedSoftwareSecurity>;
+  registrationMode: RegistrationMode;
 }
 
-export interface Conversation {
+export interface StoredConversation {
   id: string;
   userId: string;
   name: string;
@@ -76,39 +59,53 @@ export interface Conversation {
   updatedAt: number;
 }
 
-export interface ConsoEntry {
+export interface ConsoSavedData {
   fullContent?: string;
   simpleContent?: string;
   updatedAt?: number;
 }
 
-export interface MessageMetadata extends Record<string, unknown> {
-  format?: string;
-  endpoint?: string;
-  error?: string;
-  consoData?: Record<string, ConsoEntry>;
-}
-
-export interface Message {
+export interface StoredMessage {
   id: string;
   conversationId: string;
   userId: string;
   role: 'user' | 'assistant';
   content: string;
-  metadata?: MessageMetadata;
+  metadata?: Record<string, unknown> & {
+    format?: string;
+    endpoint?: string;
+    caseName?: string;
+    routeKey?: string;
+    error?: string;
+    method?: string;
+    sampleSize?: number | null;
+    interval?: number | null;
+    fixedRecords?: number[] | null;
+    monetaryColumn?: string | null;
+    consoData?: Record<string, ConsoSavedData>;
+  };
   createdAt: number;
 }
 
-export interface ClaraverseSyncAPI {
-  getCurrentSessionId: () => string;
-  getSavedConsolidation: (table: HTMLTableElement) => ConsoEntry | null;
-  saveConsolidation: (table: HTMLTableElement, payload: { fullContent?: string; simpleContent?: string }) => void;
-  forceSaveTable: (table: HTMLTableElement) => void;
-  saveAllTables: () => void;
+export interface AdminSubscriptionItem extends ClientSubscriptionView {
+  apiKey: string;
 }
 
-declare global {
-  interface Window {
-    claraverseSyncAPI?: ClaraverseSyncAPI;
-  }
+export interface AdminClientEntry {
+  no: number;
+  id: string;
+  username: string;
+  nom: string;
+  prenom: string;
+  email: string;
+  status: ClientStatus;
+  createdAt: number;
+  subscriptions: AdminSubscriptionItem[];
+}
+
+export interface AdminOverviewResponse {
+  success: boolean;
+  registrationMode: RegistrationMode;
+  softwares: SaasSoftwareInfo[];
+  clients: AdminClientEntry[];
 }

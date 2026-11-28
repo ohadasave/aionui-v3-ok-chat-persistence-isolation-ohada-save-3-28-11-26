@@ -5,6 +5,8 @@ import { authApi, chatApi } from './api';
 import type { ClientUser, StoredConversation, StoredMessage, WorkflowType } from './types';
 import { initializeScreenMode } from './utils/screenManager';
 import { findMessageContainer, getMessageIdFromContainer, persistMessageTablesToServer } from './utils/tablePersistence';
+import { hydrateClientSqliteFromServer } from './utils/eAuditSqliteStore';
+import { registerMissionTemplatesBridge, type EAuditMissionTemplatesAPI } from './utils/missionTemplatesBridge';
 import LoginView from './components/LoginView';
 import DemarrerMenu from './components/DemarrerMenu';
 import ScreenSelector from './components/ScreenSelector';
@@ -15,6 +17,7 @@ import AdminPortal from './components/AdminPortal';
 declare global {
   interface Window {
     XLSX?: typeof XLSX;
+    eauditMissionTemplatesAPI?: EAuditMissionTemplatesAPI;
     claraverseSyncAPI?: {
       getCurrentSessionId: () => string;
       getSavedConsolidation: (table: HTMLTableElement) => { fullContent?: string; simpleContent?: string } | null;
@@ -155,9 +158,11 @@ const App: React.FC = () => {
     };
   }, []);
 
-  // Keep fresh refs for async table persistence callbacks
+  // Keep fresh refs for async table persistence and templates bridge callbacks
   const activeConvIdRef = useRef<string | null>(activeConvId);
   const messagesRef = useRef<StoredMessage[]>(messages);
+  const conversationsRef = useRef<StoredConversation[]>(conversations);
+  const userRef = useRef<ClientUser | null>(user);
   const pendingSaveTimersRef = useRef<Map<string, number>>(new Map());
   const pendingSaveTargetsRef = useRef<Map<string, Element>>(new Map());
 
@@ -169,10 +174,43 @@ const App: React.FC = () => {
     messagesRef.current = messages;
   }, [messages]);
 
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    const fullName = `${user.prenom || ''} ${user.nom || ''}`.trim() || user.username;
+    void hydrateClientSqliteFromServer({
+      client: fullName,
+      email: user.email,
+      userSignature: user.username,
+    });
+  }, [user]);
+
   const applyLocalSyncedMessageContent = useCallback((messageId: string, newContent: string) => {
     const syncedAt = Date.now();
     messagesRef.current = messagesRef.current.map((m) => (m.id === messageId ? { ...m, content: newContent, metadata: { ...m.metadata, _domSyncedAt: syncedAt } } : m));
     setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, content: newContent, metadata: { ...m.metadata, _domSyncedAt: syncedAt } } : m)));
+  }, []);
+
+  const replaceTemplateMessageContent = useCallback((messageId: string, newContent: string, metadataPatch?: Record<string, unknown>) => {
+    const applyPatch = (m: StoredMessage): StoredMessage => {
+      if (m.id !== messageId) return m;
+      const nextMeta: Record<string, unknown> = { ...(m.metadata || {}), ...(metadataPatch || {}) };
+      delete nextMeta._domSyncedAt;
+      return {
+        ...m,
+        content: newContent,
+        metadata: nextMeta as StoredMessage['metadata'],
+      };
+    };
+    messagesRef.current = messagesRef.current.map(applyPatch);
+    setMessages((prev) => prev.map(applyPatch));
   }, []);
 
   const persistTargetElement = useCallback(
@@ -299,7 +337,19 @@ const App: React.FC = () => {
         });
       },
     };
-  }, [persistTargetElement, scheduleTargetPersist]);
+
+    const unregisterTemplatesBridge = registerMissionTemplatesBridge({
+      getUser: () => userRef.current,
+      getActiveConvId: () => activeConvIdRef.current,
+      getConversations: () => conversationsRef.current,
+      getMessages: () => messagesRef.current,
+      replaceMessageContent: replaceTemplateMessageContent,
+    });
+
+    return () => {
+      unregisterTemplatesBridge();
+    };
+  }, [persistTargetElement, replaceTemplateMessageContent, scheduleTargetPersist]);
 
   const handleNewMission = async () => {
     if (!user) return;

@@ -17,12 +17,24 @@
       this.isHoveringTable = false;
       this.isHoveringMenu = false;
       this.expandedSections = new Set();
+      this.activeTemplateSubMenu = null;
+      this.pendingTemplateImportOptions = null;
+      this.isTemplateBusy = false;
+      this.templateImportBtnEl = null;
+      this.templateExportBtnEl = null;
+      this.templateImportPanelEl = null;
+      this.templateExportPanelEl = null;
+      this.templateLockBadgeEl = null;
+      this.templateBusyToastEl = null;
+      this.templateWordTablesInput = null;
+      this.templateWordReportInput = null;
+      this.templateExcelInput = null;
       this.tableCache = new WeakMap();
       this.eventListeners = [];
       this.config = {
         hoverDelay: 300,
         hideDelay: 500,
-        maxFileSize: 10 * 1024 * 1024,
+        maxFileSize: 20 * 1024 * 1024,
         supportedFormats: [".xlsx", ".xls", ".csv"],
       };
     }
@@ -214,15 +226,357 @@
 
       const sectionsContainer = document.createElement("div");
       sectionsContainer.className = "menu-sections-container";
-      sectionsContainer.style.cssText = `max-height: 450px; overflow-y: auto; padding: 8px 0; background: #ffffff;`;
+      sectionsContainer.style.cssText = `max-height: min(560px, 80vh); overflow-y: auto; padding: 8px 0; background: #ffffff;`;
 
       this.getMenuSections().forEach(section => {
         sectionsContainer.appendChild(this.createAccordionSection(section));
       });
 
+      this.createHiddenTemplateFileInputs();
+      sectionsContainer.appendChild(this.createTemplatesSection());
+
       this.menuElement.appendChild(sectionsContainer);
       this.setupMenuEventHandlers();
       document.body.appendChild(this.menuElement);
+    }
+
+    createHiddenTemplateFileInputs() {
+      const configs = [
+        {
+          prop: "templateWordTablesInput",
+          accept: ".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        },
+        {
+          prop: "templateWordReportInput",
+          accept: ".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        },
+        {
+          prop: "templateExcelInput",
+          accept: ".xlsx,.xls,.xlsm,.ods,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel",
+        },
+      ];
+
+      configs.forEach(({ prop, accept }) => {
+        if (this[prop] && this[prop].parentNode) {
+          this[prop].parentNode.removeChild(this[prop]);
+        }
+        const input = document.createElement("input");
+        input.type = "file";
+        input.hidden = true;
+        input.accept = accept;
+        input.style.display = "none";
+        input.addEventListener("change", (e) => {
+          const target = e.target;
+          const file = target && target.files ? target.files[0] : null;
+          if (target) {
+            target.value = "";
+          }
+          const pending = this.pendingTemplateImportOptions;
+          this.pendingTemplateImportOptions = null;
+          if (file && pending) {
+            void this.executeTemplateImport(file, pending);
+          }
+        });
+        document.body.appendChild(input);
+        this[prop] = input;
+      });
+    }
+
+    createTemplatesSection() {
+      const sectionWrap = document.createElement("div");
+      sectionWrap.className = "templates-menu-section";
+      sectionWrap.style.cssText = "margin-top: 6px; padding: 8px 8px 4px; border-top: 1px solid #e5e7eb;";
+
+      const sectionTitleRow = document.createElement("div");
+      sectionTitleRow.style.cssText = "display: flex; align-items: center; justify-content: space-between; padding: 4px 10px 6px;";
+      sectionTitleRow.innerHTML = `
+        <span style="font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #6b1102;">Templates</span>
+        <span class="templates-lock-badge" style="display: none; font-size: 10px; font-weight: 600; color: #b91c1c; background: #fee2e2; padding: 1px 6px; border-radius: 4px;">🔒 Verrouillé</span>
+      `;
+      this.templateLockBadgeEl = sectionTitleRow.querySelector(".templates-lock-badge");
+      sectionWrap.appendChild(sectionTitleRow);
+
+      const svgDoc = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>';
+      const svgReport = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fb7185" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>';
+      const svgExcel = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h2l2 3 2-3h2"/><path d="M8 17h8"/></svg>';
+
+      const buildDropdownGroup = (kind, buttonText, accentBg, groups) => {
+        const groupBox = document.createElement("div");
+        groupBox.style.cssText = "margin-bottom: 6px;";
+
+        const triggerBtn = document.createElement("button");
+        triggerBtn.type = "button";
+        triggerBtn.dataset.templateTrigger = kind;
+        triggerBtn.style.cssText = `width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border: none; border-radius: 8px; background: ${accentBg}; color: #ffffff; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: opacity 0.15s ease, transform 0.15s ease;`;
+        triggerBtn.innerHTML = `
+          <span style="display: flex; align-items: center; gap: 8px;">
+            <span>${kind === "import" ? "📥" : "📤"}</span>
+            <span>${buttonText}</span>
+          </span>
+          <span class="template-sub-arrow" style="font-size: 11px; transition: transform 0.2s ease;">▾</span>
+        `;
+
+        const panel = document.createElement("div");
+        panel.className = `templates-dropdown-panel templates-dropdown-${kind}`;
+        panel.style.cssText = "display: none; margin-top: 4px; background: #0f172a; border: 1px solid #1e293b; border-radius: 10px; padding: 6px 0; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.35);";
+
+        groups.forEach((grp, grpIdx) => {
+          if (grpIdx > 0) {
+            const sep = document.createElement("div");
+            sep.style.cssText = "height: 1px; background: rgba(148, 163, 184, 0.22); margin: 6px 12px;";
+            panel.appendChild(sep);
+          }
+
+          const grpHeader = document.createElement("div");
+          grpHeader.style.cssText = "padding: 5px 12px 3px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; color: #94a3b8; text-transform: uppercase;";
+          grpHeader.textContent = grp.title;
+          panel.appendChild(grpHeader);
+
+          grp.items.forEach((opt) => {
+            const itemBtn = document.createElement("button");
+            itemBtn.type = "button";
+            itemBtn.dataset.templateAction = kind;
+            itemBtn.dataset.templateFormat = opt.format;
+            itemBtn.dataset.templateDesign = opt.designMode;
+            itemBtn.style.cssText = "width: 100%; display: flex; align-items: center; gap: 9px; padding: 7px 12px; border: none; background: transparent; color: #f8fafc; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; transition: background 0.15s ease;";
+            itemBtn.innerHTML = `<span style="display:inline-flex;align-items:center;flex-shrink:0;">${opt.iconSvg}</span><span>${opt.label}</span>`;
+
+            itemBtn.addEventListener("mouseenter", () => {
+              if (!itemBtn.disabled) itemBtn.style.background = "rgba(255, 255, 255, 0.1)";
+            });
+            itemBtn.addEventListener("mouseleave", () => {
+              itemBtn.style.background = "transparent";
+            });
+            itemBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              if (this.isTemplateBusy) return;
+              if (kind === "import") {
+                this.triggerTemplateImportPicker(opt.format, opt.designMode);
+              } else {
+                void this.executeTemplateExport(opt.format, opt.designMode);
+              }
+            });
+
+            panel.appendChild(itemBtn);
+          });
+        });
+
+        triggerBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (kind === "import" && this.isStepLockedForTemplates()) {
+            this.showAlert("🔒 Étape verrouillée : l'importation est désactivée.");
+            return;
+          }
+          const next = this.activeTemplateSubMenu === kind ? null : kind;
+          this.setTemplateSubMenu(next);
+        });
+
+        groupBox.appendChild(triggerBtn);
+        groupBox.appendChild(panel);
+
+        if (kind === "import") {
+          this.templateImportBtnEl = triggerBtn;
+          this.templateImportPanelEl = panel;
+        } else {
+          this.templateExportBtnEl = triggerBtn;
+          this.templateExportPanelEl = panel;
+        }
+        return groupBox;
+      };
+
+      const importGroup = buildDropdownGroup("import", "Importer étape mission", "#0284c7", [
+        {
+          title: "SANS [MODÉLISATION DESIGN] (STANDARD)",
+          items: [
+            { label: "Word · Tables (.doc / .docx)", format: "word-tables", designMode: "without-design", iconSvg: svgDoc },
+            { label: "Word · Rapport (.doc / .docx)", format: "word-report", designMode: "without-design", iconSvg: svgReport },
+            { label: "Excel (.xlsx / .xls)", format: "excel", designMode: "without-design", iconSvg: svgExcel },
+          ],
+        },
+        {
+          title: "AVEC [MODÉLISATION DESIGN] (MULTI-NIVEAUX)",
+          items: [
+            { label: "Word · Tables + Design (.doc / .docx)", format: "word-tables", designMode: "with-design", iconSvg: svgDoc },
+            { label: "Word · Rapport + Design (.doc / .docx)", format: "word-report", designMode: "with-design", iconSvg: svgReport },
+            { label: "Excel + Design (.xlsx / .xls)", format: "excel", designMode: "with-design", iconSvg: svgExcel },
+          ],
+        },
+      ]);
+
+      const exportGroup = buildDropdownGroup("export", "Exporter étape mission", "#dc2626", [
+        {
+          title: "SANS [MODÉLISATION DESIGN] (STANDARD)",
+          items: [
+            { label: "Word · Tables (.doc)", format: "word-tables", designMode: "without-design", iconSvg: svgDoc },
+            { label: "Word · Rapport (.doc)", format: "word-report", designMode: "without-design", iconSvg: svgReport },
+            { label: "Excel (.xlsx)", format: "excel", designMode: "without-design", iconSvg: svgExcel },
+          ],
+        },
+        {
+          title: "AVEC [MODÉLISATION DESIGN] (MULTI-NIVEAUX)",
+          items: [
+            { label: "Word · Tables + Design (.doc)", format: "word-tables", designMode: "with-design", iconSvg: svgDoc },
+            { label: "Word · Rapport + Design (.doc)", format: "word-report", designMode: "with-design", iconSvg: svgReport },
+            { label: "Excel + Design (.xlsx)", format: "excel", designMode: "with-design", iconSvg: svgExcel },
+          ],
+        },
+      ]);
+
+      sectionWrap.appendChild(importGroup);
+      sectionWrap.appendChild(exportGroup);
+      return sectionWrap;
+    }
+
+    setTemplateSubMenu(next) {
+      this.activeTemplateSubMenu = next;
+      const syncPanel = (btn, panel, isOpen) => {
+        if (!btn || !panel) return;
+        panel.style.display = isOpen ? "block" : "none";
+        const arrow = btn.querySelector(".template-sub-arrow");
+        if (arrow) {
+          arrow.style.transform = isOpen ? "rotate(180deg)" : "rotate(0deg)";
+        }
+      };
+      syncPanel(this.templateImportBtnEl, this.templateImportPanelEl, next === "import");
+      syncPanel(this.templateExportBtnEl, this.templateExportPanelEl, next === "export");
+
+      if (next && this.menuElement && this.isMenuVisible) {
+        setTimeout(() => {
+          const rect = this.menuElement.getBoundingClientRect();
+          if (rect.bottom > window.innerHeight) {
+            this.menuElement.style.top = `${Math.max(8, window.innerHeight - rect.height - 10)}px`;
+          }
+        }, 20);
+      }
+    }
+
+    isStepLockedForTemplates() {
+      try {
+        if (window.eauditMissionTemplatesAPI && typeof window.eauditMissionTemplatesAPI.isStepLocked === "function") {
+          return Boolean(window.eauditMissionTemplatesAPI.isStepLocked(this.targetTable));
+        }
+      } catch {
+        // fallback check below
+      }
+      if (this.targetTable && this.targetTable.closest('[data-step-locked="true"]')) return true;
+      return document.body.dataset.stepLocked === "true";
+    }
+
+    refreshTemplatesLockState() {
+      const locked = this.isStepLockedForTemplates();
+      if (this.templateLockBadgeEl) {
+        this.templateLockBadgeEl.style.display = locked ? "inline-block" : "none";
+      }
+      if (this.templateImportBtnEl) {
+        this.templateImportBtnEl.style.opacity = locked ? "0.45" : "1";
+        this.templateImportBtnEl.style.cursor = locked ? "not-allowed" : "pointer";
+        this.templateImportBtnEl.title = locked ? "Étape verrouillée : importation désactivée" : "Importer un document Word ou Excel dans l'étape";
+      }
+      if (this.templateImportPanelEl) {
+        this.templateImportPanelEl.querySelectorAll("button").forEach((btn) => {
+          btn.disabled = locked;
+          btn.style.opacity = locked ? "0.45" : "1";
+          btn.style.cursor = locked ? "not-allowed" : "pointer";
+        });
+      }
+      if (locked && this.activeTemplateSubMenu === "import") {
+        this.setTemplateSubMenu(null);
+      }
+    }
+
+    triggerTemplateImportPicker(format, designMode) {
+      if (this.isStepLockedForTemplates()) {
+        this.showAlert("🔒 Étape verrouillée : l'importation est désactivée.");
+        return;
+      }
+      const targetTable = this.targetTable;
+      this.pendingTemplateImportOptions = { format, designMode, targetTable };
+
+      const input =
+        format === "word-tables"
+          ? this.templateWordTablesInput
+          : format === "word-report"
+            ? this.templateWordReportInput
+            : this.templateExcelInput;
+
+      this.hideMenu();
+      if (input) {
+        input.click();
+      } else {
+        this.showAlert("❌ Sélecteur de fichier indisponible.");
+      }
+    }
+
+    showTemplateLoadingToast(message) {
+      this.dismissTemplateLoadingToast();
+      const toast = document.createElement("div");
+      toast.style.cssText = "position: fixed; top: 20px; right: 20px; background: linear-gradient(135deg, #0f172a, #1e293b); color: #ffffff; padding: 12px 18px; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,0.35); z-index: 25500; font-size: 13px; display: flex; align-items: center; gap: 10px; border: 1px solid rgba(148,163,184,0.3);";
+      toast.innerHTML = `<span style="display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,0.3);border-top-color:#38bdf8;border-radius:50%;animation:eauditSpin 0.8s linear infinite;"></span><span>${this.escapeHtml(message)}</span>`;
+      if (!document.getElementById("eaudit-template-spin-style")) {
+        const st = document.createElement("style");
+        st.id = "eaudit-template-spin-style";
+        st.textContent = "@keyframes eauditSpin { to { transform: rotate(360deg); } }";
+        document.head.appendChild(st);
+      }
+      document.body.appendChild(toast);
+      this.templateBusyToastEl = toast;
+    }
+
+    dismissTemplateLoadingToast() {
+      if (this.templateBusyToastEl && this.templateBusyToastEl.parentNode) {
+        this.templateBusyToastEl.parentNode.removeChild(this.templateBusyToastEl);
+      }
+      this.templateBusyToastEl = null;
+    }
+
+    async executeTemplateImport(file, opts) {
+      if (!window.eauditMissionTemplatesAPI) {
+        this.showAlert("❌ Module Templates non initialisé.");
+        return;
+      }
+      if (file.size > this.config.maxFileSize) {
+        this.showAlert("⚠️ Fichier trop volumineux (max 20 Mo).");
+        return;
+      }
+      this.isTemplateBusy = true;
+      const modeLabel = opts.designMode === "with-design" ? "Avec [Modélisation design]" : "Standard";
+      this.showTemplateLoadingToast(`Importation ${file.name} (${modeLabel}) en cours...`);
+
+      try {
+        const res = await window.eauditMissionTemplatesAPI.importToTable(opts.targetTable || this.targetTable, file, opts.format, opts.designMode);
+        this.dismissTemplateLoadingToast();
+        const blockInfo = typeof res.blockCount === "number" ? ` · ${res.blockCount} bloc(s)` : "";
+        this.showQuickNotification(`✅ Importé : ${res.fileName} (${res.tableCount} table(s)${blockInfo})`);
+      } catch (err) {
+        this.dismissTemplateLoadingToast();
+        this.showAlert(`❌ Erreur d'importation : ${err && err.message ? err.message : String(err)}`);
+      } finally {
+        this.isTemplateBusy = false;
+      }
+    }
+
+    async executeTemplateExport(format, designMode) {
+      if (!window.eauditMissionTemplatesAPI) {
+        this.showAlert("❌ Module Templates non initialisé.");
+        return;
+      }
+      const targetTable = this.targetTable;
+      this.hideMenu();
+      this.isTemplateBusy = true;
+      const modeLabel = designMode === "with-design" ? "Avec [Modélisation design]" : "Standard";
+      this.showTemplateLoadingToast(`Exportation étape mission (${modeLabel}) en cours...`);
+
+      try {
+        const res = await window.eauditMissionTemplatesAPI.exportFromTable(targetTable, format, designMode);
+        this.dismissTemplateLoadingToast();
+        const blockInfo = typeof res.blockCount === "number" ? ` · ${res.blockCount} bloc(s)` : "";
+        this.showQuickNotification(`✅ Exporté : ${res.filename} (${res.tableCount} table(s)${blockInfo})`);
+      } catch (err) {
+        this.dismissTemplateLoadingToast();
+        this.showAlert(`❌ Erreur d'exportation : ${err && err.message ? err.message : String(err)}`);
+      } finally {
+        this.isTemplateBusy = false;
+      }
     }
 
     createAccordionSection(section) {
@@ -7405,6 +7759,8 @@
     showMenu(x, y, table) {
       this.targetTable = table;
       this.expandedSections.clear();
+      this.setTemplateSubMenu(null);
+      this.refreshTemplatesLockState();
       this.menuElement.querySelectorAll('.accordion-content').forEach(c => c.style.maxHeight = "0");
       this.menuElement.querySelectorAll('.accordion-arrow').forEach(a => a.style.transform = "rotate(0deg)");
       this.menuElement.querySelectorAll('.accordion-header').forEach(h => { h.style.background = "transparent"; h.style.borderLeftColor = "transparent"; });
@@ -7423,6 +7779,7 @@
     }
 
     hideMenu() {
+      this.setTemplateSubMenu(null);
       if (!this.isMenuVisible) return;
       this.menuElement.style.opacity = "0";
       this.menuElement.style.transform = "translateY(-10px) scale(0.95)";
@@ -7468,6 +7825,12 @@
     cleanup() {
       this.eventListeners.forEach(({ element, event, handler, useCapture }) => element.removeEventListener(event, handler, !!useCapture));
       this.eventListeners = [];
+      this.dismissTemplateLoadingToast();
+      ["templateWordTablesInput", "templateWordReportInput", "templateExcelInput"].forEach((prop) => {
+        if (this[prop] && this[prop].parentNode) {
+          this[prop].parentNode.removeChild(this[prop]);
+        }
+      });
       if (this.menuElement?.parentNode) this.menuElement.parentNode.removeChild(this.menuElement);
     }
   }

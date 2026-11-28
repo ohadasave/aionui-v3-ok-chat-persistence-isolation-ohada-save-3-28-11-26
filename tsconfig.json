@@ -20,5 +20,5 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["src/client", "server.ts", "netlify/functions", "vite.config.ts"]
+  "include": ["src/client", "server", "server.ts", "netlify/functions", "vite.config.ts"]
 }

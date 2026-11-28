@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { getStore } from '@netlify/blobs';
+import { registerMissionStepImportExportRoutes } from './server/missionStepRoutes';
 
 const CURRENT_FILENAME = typeof __filename !== 'undefined' ? __filename : import.meta.url ? fileURLToPath(import.meta.url) : path.join(process.cwd(), 'server.ts');
 const CURRENT_DIRNAME = path.dirname(CURRENT_FILENAME);
@@ -2048,7 +2049,7 @@ export function createApiApp(): express.Express {
     next();
   });
   app.use(cors({ origin: true, credentials: true }));
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '25mb' }));
   app.use(cookieParser());
 
   const authLimiter = rateLimit({
@@ -2864,6 +2865,8 @@ export function createApiApp(): express.Express {
       conversation: conv,
     });
   });
+
+  registerMissionStepImportExportRoutes(app, authenticateMiddleware);
 
   return app;
 }

@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
@@ -47,9 +47,6 @@ body,
 
 .prose table th {
   padding: 11px 14px !important;
-  text-align: left !important;
-  background-color: #6b1102 !important;
-  color: #ffffff !important;
   font-weight: 600 !important;
   border-right: 1px solid rgba(255, 255, 255, 0.2) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.2) !important;
@@ -57,6 +54,18 @@ body,
   white-space: normal !important;
   word-break: break-word;
   line-height: 1.4 !important;
+}
+
+.prose table th:not([style*='text-align']) {
+  text-align: left !important;
+}
+
+.prose table th:not([style*='background']) {
+  background-color: #6b1102 !important;
+}
+
+.prose table th:not([style*='color']) {
+  color: #ffffff !important;
 }
 
 .prose table th:last-child {
@@ -71,7 +80,13 @@ body,
   white-space: normal !important;
   word-break: break-word;
   line-height: 1.5 !important;
+}
+
+.prose table td:not([style*='color']) {
   color: #1f2937;
+}
+
+.prose table td:not([style*='background']) {
   background-color: #ffffff;
 }
 
@@ -83,18 +98,24 @@ body,
   border-bottom: none !important;
 }
 
-.prose table tbody tr:hover td {
+.prose table tbody tr:hover td:not([style*='background']) {
   background-color: #f9fafb;
 }
 
 .dark .prose table td {
   border-bottom-color: #374151 !important;
   border-right-color: #374151 !important;
+}
+
+.dark .prose table td:not([style*='color']) {
   color: #e5e7eb;
+}
+
+.dark .prose table td:not([style*='background']) {
   background-color: #111827;
 }
 
-.dark .prose table tbody tr:hover td {
+.dark .prose table tbody tr:hover td:not([style*='background']) {
   background-color: #1f2937;
 }
 

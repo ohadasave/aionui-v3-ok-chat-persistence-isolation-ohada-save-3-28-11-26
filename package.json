@@ -11,7 +11,7 @@
     "dev": "tsx server.ts",
     "build": "vite build",
     "start": "NODE_ENV=production tsx server.ts",
-    "lint": "eslint --quiet --ext .ts,.tsx server.ts netlify/functions src/client"
+    "lint": "eslint --quiet --ext .ts,.tsx server server.ts netlify/functions src/client"
   },
   "keywords": [
     "audit",
@@ -25,13 +25,17 @@
     "@arco-design/web-react": "^2.66.1",
     "@netlify/blobs": "^11.1.9",
     "bcryptjs": "^2.4.3",
+    "cfb": "^1.2.2",
     "classnames": "^2.5.1",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
+    "exceljs": "^4.4.0",
     "express": "^5.1.0",
     "express-rate-limit": "^7.5.1",
     "jsonwebtoken": "^9.0.2",
+    "jszip": "^3.10.2",
     "lucide-react": "^0.577.0",
+    "mammoth": "^1.13.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",
@@ -40,6 +44,8 @@
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
     "serverless-http": "^4.0.0",
+    "word-extractor": "^1.0.4",
+    "xlsx": "^0.18.5",
     "xlsx-republish": "^0.20.3",
     "zod": "^3.25.76"
   },
